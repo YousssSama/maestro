@@ -13,6 +13,8 @@ Ce qui change pour toi, en clair. Le tableau de bord l'affiche dans l'onglet « 
 
 ## 2026-12-18
 
+- Nouveau : le journal permet de remonter au début de la tâche et signale les entrées illisibles.
+
 - Corrigé : chaque action indique sa provenance. Une consigne envoyée depuis le tableau reste identifiée comme telle.
 
 - Corrigé : les écritures dans un dossier et ses sous-dossiers sont coordonnées entre processus. Freebuff suspend un démarrage si plusieurs conversations apparaissent.

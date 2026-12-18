@@ -75,7 +75,7 @@ export function parseLogLine(line: string): FbEvent | null {
 /** Lecture incrémentale d'un log.jsonl (lignes partielles conservées, fichier absent toléré). */
 export class LogTail {
   private offset: number;
-  private partial = '';
+  private partial = Buffer.alloc(0);
 
   constructor(
     readonly file: string,
@@ -102,21 +102,24 @@ export class LogTail {
     if (size < this.offset) {
       // fichier tronqué ou recréé : on repart du début
       this.offset = 0;
-      this.partial = '';
+      this.partial = Buffer.alloc(0);
     }
     if (size === this.offset) return [];
     const fd = fs.openSync(this.file, 'r');
     let chunk: string;
     try {
       const buf = Buffer.alloc(size - this.offset);
-      fs.readSync(fd, buf, 0, buf.length, this.offset);
-      this.offset = size;
-      chunk = this.partial + buf.toString('utf8');
+      const count = fs.readSync(fd, buf, 0, buf.length, this.offset);
+      this.offset += count;
+      const data = Buffer.concat([this.partial, buf.subarray(0, count)]);
+      const cut = data.lastIndexOf(10) + 1;
+      this.partial = Buffer.from(data.subarray(cut));
+      chunk = data.subarray(0, cut).toString('utf8');
     } finally {
       fs.closeSync(fd);
     }
     const lines = chunk.split('\n');
-    this.partial = lines.pop() ?? '';
+    lines.pop();
     const out: FbEvent[] = [];
     for (const l of lines) {
       const e = parseLogLine(l);

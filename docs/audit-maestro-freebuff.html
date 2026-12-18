@@ -75,7 +75,7 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 <header class="hero"><div class="eyebrow">Audit du 18 décembre 2026 · v0.2.0</div><h1>Maestro et Freebuff</h1>
 <p>Windows · branche main · base Git <code>63742dd</code> et modifications locales</p>
 <p><strong>Archive.</strong> Les 78 contrôles décrivent la version auditée. Le chapitre 14 présente le suivi des corrections sur la copie de travail. Consulte aussi le <a href="../README.md">README actuel</a> et <code>maestro capabilities</code> pour l’état local.</p>
-<p><a class="follow-link" href="#c14">Suivi des 30 améliorations · 8 validées · 18 partielles · 4 à faire ↓</a></p>
+<p><a class="follow-link" href="#c14">Suivi des 30 améliorations · 8 validées · 20 partielles · 2 à faire ↓</a></p>
 <div class="metrics"><div class="metric"><b>11</b>Présents</div><div class="metric"><b>31</b>Partiels</div><div class="metric"><b>35</b>Absents</div><div class="metric"><b>1</b>À confirmer</div></div></header>
 <section id="lookup"><h2>Explorer les 78 contrôles</h2>
 <div class="filters"><label>Rechercher<input id="query" type="search" placeholder="Ex. MCP, écran, annulation…"></label>
@@ -817,14 +817,14 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 <section class="level2" id="c14">
 <h2>14. Trente améliorations à prioriser</h2>
 <p><strong>Suivi du 18 décembre 2026</strong> · Windows · base Git <code>6141f19</code>.</p>
-<p>✅ <strong>8 validées</strong> · ◐ <strong>18 partielles</strong> · ☐ <strong>4 à faire</strong></p>
+<p>✅ <strong>8 validées</strong> · ◐ <strong>20 partielles</strong> · ☐ <strong>2 à faire</strong></p>
 <p>La coche verte indique que le critère est rempli et vérifié. Un point partiel a déjà une partie du comportement attendu. La colonne de suivi précise ce qui manque et renvoie au code ou au test correspondant. Les colonnes d’origine conservent les constats et les demandes de l’audit.</p>
 <p>La suite locale compte 128 tests réussis et un scénario réel désactivé. Les profils simultanés et le lot de cinq tâches dont une bloquée ont été vérifiés. La disponibilité simultanée sur le compte dépend du fournisseur. Les scénarios Freebuff utilisent un faux binaire dans un vrai pseudo-terminal Windows. Aucune session réelle n’a été ouverte pour cette vérification.</p>
 <div class="follow-filters" role="group" aria-label="Filtrer les améliorations par état" hidden>
 <button type="button" data-follow="all" aria-pressed="true">Toutes (30)</button>
 <button type="button" data-follow="done" aria-pressed="false">Validées (8)</button>
-<button type="button" data-follow="partial" aria-pressed="false">Partielles (18)</button>
-<button type="button" data-follow="todo" aria-pressed="false">À faire (4)</button>
+<button type="button" data-follow="partial" aria-pressed="false">Partielles (20)</button>
+<button type="button" data-follow="todo" aria-pressed="false">À faire (2)</button>
 <span id="follow-count" role="status">30 sur 30</span>
 </div>
 <section id="p0--prévenir-les-pertes-de-données-et-les-actions-indésirables" class="level3">
@@ -962,10 +962,10 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 <td><span class="track no">☐ À faire</span><code>capabilities</code> décrit les réglages locaux. Il reste à valider les options de <code>doctor</code>, détailler les diagnostics et tester les six codes de sortie.<a class="evidence" href="../src/cli.ts#L88">Analyse des options</a></td>
 <td>Rejeter les options inconnues. Ajouter des codes typés, un mode JSON et un rapport de diagnostic par mécanisme. Couvrir les six sorties par test de la CLI.</td>
 </tr>
-<tr id="amelioration-19" data-progress="todo">
+<tr id="amelioration-19" data-progress="partial">
 <td><a href="#amelioration-19" aria-label="Amélioration 19">19</a></td>
 <td><strong>Activité manquante ou corrompue.</strong> Les erreurs d’écriture du journal peuvent être ignorées.</td>
-<td><span class="track no">☐ À faire</span>Les erreurs d’écriture des événements peuvent rester silencieuses. Il manque un curseur durable, un décodage continu et un signalement des données invalides.<a class="evidence" href="../src/tasks.ts#L481">Écriture des événements</a></td>
+<td><span class="track part">◐ Partiel</span>Le journal de Maestro signale les échecs d’écriture et les lignes illisibles. Les curseurs et la lecture UTF-8 entre deux fragments sont testés. Le journal source de Freebuff peut encore contenir des lignes ignorées sans classification.<a class="evidence" href="../src/activity.ts">Journal</a></td>
 <td>Rendre la dégradation visible, conserver un curseur durable, gérer l’encodage entre lectures et distinguer le bruit des erreurs de format. <a href="../src/tasks.ts#L333">Écriture actuelle</a>.</td>
 </tr>
 <tr id="amelioration-20" data-progress="partial">
@@ -1013,10 +1013,10 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 <td><span class="track ok">✅ Validé</span>Le tableau affiche la connexion, la dernière actualisation réussie et les échecs d’annulation. Le refus d’une action a été vérifié dans Chromium en formats ordinateur et mobile.<a class="evidence" href="../assets/dashboard.html#L278">Connexion et erreurs</a></td>
 <td>Afficher la dernière actualisation, l’état de connexion et les erreurs d’annulation. Aujourd’hui certaines exceptions réseau sont absorbées.</td>
 </tr>
-<tr id="amelioration-25" data-progress="todo">
+<tr id="amelioration-25" data-progress="partial">
 <td><a href="#amelioration-25" aria-label="Amélioration 25">25</a></td>
 <td><strong>Moins de lectures répétées</strong></td>
-<td><span class="track no">☐ À faire</span>L’historique est encore relu intégralement. Il reste à paginer les tâches et événements et à diffuser seulement les changements.<a class="evidence" href="../src/store.ts#L199">Lecture du journal</a></td>
+<td><span class="track part">◐ Partiel</span>Le journal est paginé et la CLI poursuit depuis son curseur. La liste des tâches reste à paginer et le tableau interroge toujours le serveur périodiquement.<a class="evidence" href="../src/activity.ts">Journal</a></td>
 <td>Remplacer les requêtes simultanées par des flux incrémentaux. Paginer les événements et les tâches. Éviter de relire <a href="../src/store.ts#L187">tout le journal</a> et de recalculer tous les diffs à chaque rafraîchissement.</td>
 </tr>
 <tr id="amelioration-26" data-progress="partial">
@@ -1099,7 +1099,7 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 <p>Ce suivi complète les points 19, 22, 25 et 30 du chapitre 14. Les contrôles historiques conservent leur numérotation.</p>
 <div class="table" tabindex="0"><table><thead><tr><th>Priorité</th><th>Besoin</th><th>État</th><th>Portée et limites</th></tr></thead><tbody>
 <tr><td>P0.1</td><td>Qui a fait quoi</td><td>✅ Vérifié</td><td>Chaque nouvelle ligne distingue Maestro, worker, client MCP, CLI ou tableau. Le profil, le modèle et le tour sont indiqués quand ils sont connus. Les anciens événements sans auteur restent d’origine inconnue.</td></tr>
-<tr><td>P0.2</td><td>Journal chronologique</td><td>☐ À faire</td><td>Conserver et parcourir les événements au-delà de 600 lignes, reprendre la lecture avec un curseur et signaler les lacunes.</td></tr>
+<tr><td>P0.2</td><td>Journal chronologique</td><td>✅ Vérifié</td><td>Journal local paginé par curseur, reprise après redémarrage et lacunes signalées. La chronologie couvre les observations de Maestro, y compris les états de fichiers par tour. Les événements internes non exposés par le fournisseur restent indisponibles.</td></tr>
 <tr><td>P1.1</td><td>Pourquoi cette décision</td><td>◐ Partiel</td><td>Le brief, les consignes, le niveau de réflexion et les résultats sont visibles. Il manque des justifications synthétiques explicites et attribuées, avec les options écartées.</td></tr>
 <tr><td>P1.2</td><td>Relecture de session</td><td>☐ À faire</td><td>Parcourir les tours, actions, fichiers et incidents enregistrés sans relancer le worker.</td></tr>
 <tr><td>P1.3</td><td>Pilotage des workers</td><td>◐ Partiel</td><td>Le point 22 couvre les actions après arrêt et l’annulation. Le pilotage pendant le travail reste à ajouter.</td></tr>

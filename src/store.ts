@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FileChange } from './journal.js';
-import { redactField } from './redact.js';
+import { appendActivity, readActivity } from './activity.js';
 import type { ChatMessage, Usage } from './provider.js';
 import type { TaskMode } from './tools.js';
 import type { WorktreeInfo } from './worktree.js';
@@ -93,6 +93,7 @@ export type RequestOrigin = 'cli' | 'mcp' | 'dashboard' | 'local';
 export type Actor = RequestOrigin | 'maestro' | 'worker' | 'unknown';
 
 export interface StoredEvent {
+  eventId?: string;
   actor?: Actor;
   taskId?: string;
   provider?: string;
@@ -206,32 +207,33 @@ export class TaskStore {
     const fb = task?.freebuff;
     const workerEvent = ['assistant', 'tool_call', 'step', 'worker_file', 'worker_command', 'worker_send'].includes(String(event.type))
       || (event.type === 'tool_result' && fb);
-    const line = JSON.stringify({
+    const data = {
       ...event, t: new Date().toISOString(), taskId: id,
       actor: event.actor ?? (workerEvent ? 'worker' : 'maestro'),
       provider: task?.provider, workerId: fb?.workerId, workerModel: fb ? fb.model : task?.model,
       run: event.run ?? task?.runs, turn: event.turn ?? (workerEvent && fb ? fb.turns : undefined),
-    }, redactField);
-    fs.appendFileSync(path.join(this.dir(id), 'events.jsonl'), `${line}\n`);
+    };
+    try {
+      appendActivity(this.dir(id), data);
+    } catch (error) {
+      // Le suivi du worker et son arrêt restent possibles même en cas de panne du journal.
+      process.stderr.write('Maestro · journal incomplet pour ' + id + '\n');
+      try { fs.writeFileSync(path.join(this.dir(id), 'activity-error'), data.t); }
+      catch { /* disque indisponible, le diagnostic est déjà envoyé sur stderr */ }
+      this.errors.add(id);
+    }
+  }
+
+  private errors = new Set<string>();
+
+  activity(id: string, after = '0', limit = 100, tail = false) {
+    const page = readActivity(this.dir(id), id, after, limit, tail);
+    if (this.errors.has(id)) page.incomplete = true;
+    return page;
   }
 
   events(id: string, limit = 400): StoredEvent[] {
-    let raw = '';
-    try {
-      raw = fs.readFileSync(path.join(this.dir(id), 'events.jsonl'), 'utf8');
-    } catch {
-      return [];
-    }
-    const lines = raw.split('\n').filter(Boolean);
-    const out: StoredEvent[] = [];
-    for (const l of lines.slice(-limit)) {
-      try {
-        out.push(JSON.parse(l) as StoredEvent);
-      } catch {
-        /* ligne partielle */
-      }
-    }
-    return out;
+    return this.activity(id, '0', limit, true).events;
   }
 
   /** Demande d'annulation inter-processus (posée par le tableau de bord ou la CLI). */
@@ -256,6 +258,7 @@ export class TaskStore {
         t.reason = "Le processus maestro qui exécutait la tâche s'est arrêté";
         t.endedAt = t.endedAt ?? new Date().toISOString();
         this.save(t);
+        this.appendEvent(t.id, { type: 'status', status: t.status, reason: t.reason });
         n++;
       }
     }

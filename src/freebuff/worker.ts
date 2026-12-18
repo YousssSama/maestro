@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { MaestroConfig } from '../config.js';
 import { gitDelta, gitSnapshot } from '../gitdelta.js';
 import { effortFor } from '../strategy.js';
+import { fileObservation } from '../activity.js';
 import { ChangeAudit } from '../changeaudit.js';
 import { Journal } from '../journal.js';
 import { defaultPerimeter, outsideToolWrites, scanOutside } from '../perimeter.js';
@@ -333,6 +334,7 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
         st.pendingPrompt = undefined;
       }
       task.warnings = [...warnings];
+      if (!readonly) d.event(fileObservation(task.files, task.otherChanges, turnNo));
       d.update(task);
       d.event({
         type: 'turn_end',

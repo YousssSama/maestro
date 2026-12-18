@@ -69,6 +69,7 @@ Tâches (sans passer par Claude)
       --max-steps <n>         Budget d'étapes (worker API)
       --context <f1,f2>       Chemins à lire pour Freebuff, contenu accessible transmis en API
   tasks [--limit N]           Liste les tâches
+  events <id> [--after curseur] [--limit N]   Lire le journal en JSON
   show <id>                   Rapport d'une tâche (id complet ou derniers caractères)
   diff <id> [chemin]          Diff des modifications d'une tâche
   continue <id> "<message>"   Relance le worker avec des consignes [--reasoning <niveau>] [--reviewed]
@@ -167,11 +168,24 @@ function printEvent(e: StoredEvent): void {
 
 /** Suit une tâche en affichant ses événements jusqu'à la fin. */
 async function follow(manager: TaskManager, store: TaskStore, id: string): Promise<number> {
-  let seen = 0;
+  let cursor = '0';
+  let warned = false;
   const flush = () => {
-    const events = store.events(id, 100_000);
-    for (const e of events.slice(seen)) printEvent(e);
-    seen = events.length;
+    try {
+      for (;;) {
+        const page = store.activity(id, cursor, 200);
+        if (page.incomplete && !warned) {
+          process.stderr.write('Journal incomplet. Vérifie le rapport et les fichiers.\n');
+          warned = true;
+        }
+        for (const e of page.events) printEvent(e);
+        cursor = page.cursor;
+        if (!page.more) break;
+      }
+    } catch {
+      if (!warned) process.stderr.write('Lecture du journal interrompue. Vérifie maestro events.\n');
+      warned = true;
+    }
   };
   const onSigint = () => {
     process.stdout.write(yellow('\nAnnulation demandée…\n'));
@@ -476,6 +490,12 @@ async function main(): Promise<number> {
   if (!id) throw new TaskInputError(`Usage : maestro ${cmd} <id>`);
 
   switch (cmd) {
+    case 'events': {
+      const t = manager.get(id);
+      if (!t) throw new TaskInputError('Tâche introuvable.');
+      process.stdout.write(JSON.stringify(store.activity(t.id, flagStr(p, 'after'), flagInt(p, 'limit'))) + '\n');
+      return 0;
+    }
     case 'show': {
       const t = manager.get(id);
       if (!t) throw new TaskInputError(`Tâche introuvable : ${id}`);

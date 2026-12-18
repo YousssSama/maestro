@@ -95,6 +95,7 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(rows.find((e) => e.type === 'tool_call')).toMatchObject({ actor: 'worker', workerId: 1, provider: 'freebuff', turn: 1, evidence: 'transcript' });
     expect(rows.find((e) => e.type === 'verify_start')?.actor).toBe('maestro');
     expect(rows.find((e) => e.type === 'step')?.agent).toBeTruthy();
+    expect(rows.find((e) => e.type === 'files_observed')).toMatchObject({ turn: 1, files: [{ path: 'hello.txt' }] });
     const ev = rows.map((e) => e.type);
     expect(ev).toEqual(expect.arrayContaining(['turn_start', 'step', 'tool_call', 'assistant', 'turn_end', 'verify_end']));
     expect(fs.existsSync(path.join(home, 'tasks', t.id, 'screen.txt'))).toBe(false);

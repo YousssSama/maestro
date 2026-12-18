@@ -199,6 +199,9 @@ describe('TaskManager — bout en bout avec un faux fournisseur', () => {
 
     expect(manager.diff(task.id)).toContain('+const sum');
     const events = store.events(task.id);
+    expect(events.filter((e) => e.type === 'files_observed').at(-1)).toMatchObject({
+      actor: 'maestro', files: [{ path: 'sum.js', status: 'created' }],
+    });
     expect(events.some((e) => e.type === 'verify_end' && e.passed === true)).toBe(true);
   }, 60_000);
 

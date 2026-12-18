@@ -195,6 +195,7 @@ Ensuite, Opus décide de la suite :
 |---|---|
 | `maestro_capabilities` | consulter la configuration active et la disponibilité locale |
 | `delegate_batch` | lancer un lot avec dépendances ou consulter son `batch_id` |
+| `task_events` | lire le journal attribué, page par page |
 | `task_diff` | relire le diff, éventuellement d'un seul fichier (`path`) pour économiser des tokens |
 | `task_resume` | reprendre après interruption (`maestro resume <id>`) ou récupérer une réponse sans nouvel envoi |
 | `task_continue` | renvoyer des corrections précises au même worker (Freebuff : même conversation, `--continue`) |
@@ -446,6 +447,12 @@ maestro doctor | init | install-skill | dashboard | mcp
 ### Qui a fait quoi
 
 Dans Activité, chaque nouvelle ligne indique son origine. Les appels du client MCP sont étiquetés « Orchestrateur MCP ». Le protocole ne prouve pas quel modèle l’utilise. Les demandes de la CLI et du tableau restent distinctes. Les événements du worker conservent le fournisseur, le profil, le modèle observé et le tour si disponibles. Les vérifications de Maestro sont séparées des outils déclarés par Freebuff. Une observation après le tour ne prouve ni l’heure exacte d’exécution ni l’auteur de toutes les modifications sur disque.
+
+### Journal de tâche
+
+`maestro events <id> --limit 100`, l’outil MCP `task_events` et `GET /api/tasks/<id>/events` lisent le même journal depuis le début. Pour poursuivre, transmets la valeur de `cursor` dans `after` (`--after` en CLI). Les pages contiennent jusqu’à 500 événements. `more` signale la suite, `partial` une ligne encore ouverte et `incomplete` une perte détectée. Un curseur périmé impose une nouvelle lecture. Une tâche conserve ses événements à travers ses reprises. Les anciens journaux sans identifiants sont lus sans réécriture.
+
+Le journal enregistre des observations horodatées, des extraits de messages, les contrôles et les états cumulés des fichiers suivis (jusqu’à 1 000 chemins et 100 hors journal). Il ne contient pas une capture continue du terminal. Évite de transmettre des secrets. Le masquage automatique reste partiel.
 
 ### Limites de Claude (session 5 h, semaine)
 

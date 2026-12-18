@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { InvalidCursor } from './activity.js';
 import { readChangelog } from './changelog.js';
 import { readClaudeUsage } from './claudeusage.js';
 import type { MaestroConfig } from './config.js';
@@ -144,12 +145,16 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
         if (!task || !id) return send(res, 404, { error: 'tâche introuvable' });
 
         if (req.method === 'GET' && parts.length === 3) {
+          const activity = o.store.activity(id, '0', 600, true);
           const { freebuff, ...publicTask } = task;
           const { pendingPrompt, submission, ...publicWorker } = freebuff ?? {};
           return send(res, 200, {
             task: { ...publicTask, freebuff: freebuff ? { ...publicWorker, phase: submission?.phase } : undefined },
-            events: o.store.events(id, 600),
+            events: activity.events, activityCursor: activity.cursor, incomplete: activity.incomplete || activity.partial,
           });
+        }
+        if (req.method === 'GET' && parts[3] === 'events') {
+          return send(res, 200, o.store.activity(id, url.searchParams.get('after') ?? '0', Number(url.searchParams.get('limit') ?? 200)));
         }
         if (req.method === 'GET' && parts[3] === 'screen') {
           if (!o.cfg.freebuff.debugScreen) return send(res, 404, { error: 'Écran de diagnostic désactivé' });
@@ -214,7 +219,7 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
       }
       return send(res, 404, { error: 'introuvable' });
     } catch (err) {
-      return send(res, err instanceof TaskInputError ? 409 : 500, { error: (err as Error).message });
+      return send(res, err instanceof TaskInputError || err instanceof InvalidCursor ? 409 : 500, { error: (err as Error).message });
     }
   });
 

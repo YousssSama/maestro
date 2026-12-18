@@ -52,7 +52,7 @@ describe('Serveur MCP (processus réel, transport stdio)', () => {
 
   it('expose les outils de délégation et de contrôle', async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['delegate', 'delegate_batch', 'maestro_capabilities', 'task_cancel', 'task_continue', 'task_diff', 'task_list', 'task_resume', 'task_revert', 'task_wait']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['delegate', 'delegate_batch', 'maestro_capabilities', 'task_cancel', 'task_continue', 'task_diff', 'task_events', 'task_list', 'task_resume', 'task_revert', 'task_wait']);
     const delegate = tools.find((t) => t.name === 'delegate')!;
     expect(Object.keys(delegate.inputSchema.properties ?? {})).toEqual(
       expect.arrayContaining(['task', 'workspace', 'verify', 'mode', 'context_files', 'wait_seconds']),
@@ -91,6 +91,9 @@ describe('Serveur MCP (processus réel, transport stdio)', () => {
     expect(report).toContain('Vérification');
     const id = /\[maestro\] (\S+)/.exec(report)![1]!;
 
+    const page = JSON.parse(textOf(await client.callTool({ name: 'task_events', arguments: { task_id: id, limit: 1 } })));
+    expect(page.more).toBe(true);
+    expect(page.events[0]).toMatchObject({ actor: 'mcp', type: 'created' });
     const log = fs.readFileSync(path.join(home, 'tasks', id, 'events.jsonl'), 'utf8');
     expect(JSON.parse(log.split('\n')[0]!)).toMatchObject({ actor: 'mcp', type: 'created' });
     const short = textOf(await client.callTool({ name: 'task_wait', arguments: { task_id: id, detail: 'compact' } }));

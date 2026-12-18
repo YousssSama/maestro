@@ -16,6 +16,7 @@ import { gitDelta, gitSnapshot } from './gitdelta.js';
 import { recoverAnswer } from './recovery.js';
 import { readClaudeUsage } from './claudeusage.js';
 import { delegationPolicy, strategyBrief } from './strategy.js';
+import { fileObservation } from './activity.js';
 import { ChangeAudit } from './changeaudit.js';
 import { Journal } from './journal.js';
 import { checkCommand } from './policy.js';
@@ -481,11 +482,7 @@ export class TaskManager extends EventEmitter {
   }
 
   private event(id: string, e: { type: string; [k: string]: unknown }): void {
-    try {
-      this.store.appendEvent(id, e);
-    } catch {
-      /* journal d'événements non critique */
-    }
+    this.store.appendEvent(id, e);
     this.emit('update', id);
   }
 
@@ -644,6 +641,14 @@ export class TaskManager extends EventEmitter {
     let attempt = 0;
     let outcome: WorkerOutcome;
 
+    let previousFiles = '';
+    const recordFiles = () => {
+      if (task.mode !== 'code') return;
+      const observation = fileObservation(task.files, task.otherChanges);
+      const signature = JSON.stringify(observation);
+      if (signature !== previousFiles) this.event(task.id, observation);
+      previousFiles = signature;
+    };
     const onEvent = (e: WorkerEvent) => {
       if (e.type === 'step') {
         task.steps += 1;
@@ -679,6 +684,7 @@ export class TaskManager extends EventEmitter {
           journal.settle();
           this.store.saveMessages(task.id, messages);
           task.files = journal.changes();
+          recordFiles();
           this.update(task);
         },
       });
@@ -714,6 +720,7 @@ export class TaskManager extends EventEmitter {
       const delta = gitDelta(gitBefore, gitSnapshot(ws.root), ws, journal);
       task.otherChanges = [...new Set([...task.otherChanges, ...delta])].sort().slice(0, 100);
     }
+    recordFiles();
     task.summary = outcome.summary || task.summary;
     task.endedAt = new Date().toISOString();
     switch (outcome.status) {

@@ -185,6 +185,23 @@ Consulte maestro_capabilities pour choisir les paramètres. Les écritures dans 
   );
 
   server.registerTool(
+    'task_events',
+    {
+      title: 'Journal chronologique',
+      description: 'Consulte les événements attribués, sans relancer la tâche. Commence au début ou passe cursor dans after pour continuer. more indique si une autre page est disponible. Signale toute lacune.',
+      inputSchema: { task_id: z.string(), after: z.string().optional(), limit: z.number().int().min(1).max(500).optional() },
+      annotations: { readOnlyHint: true },
+    },
+    async (args) => {
+      try {
+        const task = manager.get(args.task_id);
+        if (!task) throw new TaskInputError('Tâche introuvable.');
+        return text(JSON.stringify(store.activity(task.id, args.after, args.limit ?? 30)));
+      } catch (err) { return fail(err); }
+    },
+  );
+
+  server.registerTool(
     'task_wait',
     {
       title: 'Attendre / consulter une tâche',
