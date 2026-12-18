@@ -17,8 +17,8 @@ export interface PerimeterOptions {
   timeBudgetMs: number;
 }
 
-const NOISY_FILES = /^(\.bash_history|\.zsh_history|\.node_repl_history|\.python_history|\.lesshst|\.viminfo|\.wget-hsts|ntuser\.dat.*|ntuser\.ini|\.DS_Store|desktop\.ini)$/i;
-const NOISY_DIRS = /^(AppData|Library|\.cache|\.npm|\.bun|\.yarn|\.pnpm-store|\.vscode|\.cursor|\.claude|\.local|\.gradle|\.m2|\.cargo|\.rustup|\.nuget|\.dotnet|\.docker|\.ollama|node_modules|\.git|\$Recycle\.Bin)$/i;
+const NOISY_FILES = /^(.*\.(sqlite3?|db)-(wal|shm|journal)|\.claude\.json.*|\.bash_history|\.zsh_history|\.node_repl_history|\.python_history|\.lesshst|\.viminfo|\.wget-hsts|ntuser\.dat.*|ntuser\.ini|\.DS_Store|desktop\.ini)$/i;
+const NOISY_DIRS = /^(AppData|Library|\.cache|\.npm|\.bun|\.yarn|\.pnpm-store|\.vscode|\.cursor|\.claude|\.codex|\.gemini|\.copilot|\.continue|\.aider[\w.-]*|\.local|\.gradle|\.m2|\.cargo|\.rustup|\.nuget|\.dotnet|\.docker|\.ollama|node_modules|\.git|\$Recycle\.Bin)$/i;
 
 function norm(p: string): string {
   const r = path.resolve(p);
@@ -42,8 +42,12 @@ export function outsideToolWrites(paths: string[], wsRoot: string): string[] {
 }
 
 export function defaultPerimeter(wsRoot: string, excludes: string[]): Pick<PerimeterOptions, 'roots' | 'exclude'> {
-  const roots = [...new Set([path.dirname(path.resolve(wsRoot)), os.homedir()].map((r) => path.resolve(r)))].filter((r) => !isInside(wsRoot, r) || r !== path.resolve(wsRoot));
-  return { roots, exclude: [path.resolve(wsRoot), ...excludes.map((e) => path.resolve(e))] };
+  // Autour du dossier (dossiers voisins) et dans le dossier personnel ; le dossier lui-même est exclu.
+  // Le dossier temporaire du système, partagé par tous les programmes, n'est jamais balayé (trop bruyant).
+  const tmp = path.resolve(os.tmpdir());
+  const parent = path.dirname(path.resolve(wsRoot));
+  const roots = [...new Set([parent, os.homedir()].map((r) => path.resolve(r)))].filter((r) => norm(r) !== norm(tmp));
+  return { roots, exclude: [path.resolve(wsRoot), tmp, ...excludes.map((e) => path.resolve(e))] };
 }
 
 /** Fichiers modifiés depuis `since` sous les racines (profondeur et temps bornés). */

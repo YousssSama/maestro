@@ -7,6 +7,7 @@ import { type MaestroConfig, PROVIDER_CHOICES, type ProviderConfig, providerFor 
 import { authStatus } from './freebuff/auth.js';
 import { acquireFreebuff, type FreebuffLease } from './freebuff/lock.js';
 import { isModelId } from './freebuff/model.js';
+import { isReasoningChoice, REASONING_CHOICES } from './freebuff/reasoning.js';
 import { freebuffBrief, freebuffFollowUp } from './freebuff/prompts.js';
 import { FreebuffUnavailable, resolveFreebuff } from './freebuff/resolve.js';
 import { emptyFreebuffState, runFreebuffRun } from './freebuff/worker.js';
@@ -37,6 +38,8 @@ export interface DelegateInput {
   worktree?: boolean;
   /** Délai par tour Freebuff (secondes). */
   turnTimeoutSec?: number;
+  /** Niveau de réflexion Freebuff : auto, instant, balanced, high, max, ultra (défaut : config). */
+  reasoning?: string;
 }
 
 export class TaskInputError extends Error {}
@@ -110,6 +113,10 @@ export class TaskManager extends EventEmitter {
     if (isFreebuff && requestedModel && !isModelId(requestedModel)) {
       throw new TaskInputError(`Modèle Freebuff invalide : "${requestedModel}" (attendu : fournisseur/modèle, ex. deepseek/deepseek-v4-flash — voir \`maestro freebuff models\`).`);
     }
+    const reasoning = input.reasoning?.trim().toLowerCase();
+    if (reasoning && !isReasoningChoice(reasoning)) {
+      throw new TaskInputError(`Niveau de réflexion inconnu : "${input.reasoning}" (attendu : ${REASONING_CHOICES.join(', ')}).`);
+    }
     const now = new Date().toISOString();
     const task: Task = {
       id,
@@ -136,6 +143,7 @@ export class TaskManager extends EventEmitter {
     };
     if (isFreebuff) {
       task.turnTimeoutSec = Math.max(5, Math.min(7200, input.turnTimeoutSec ?? this.cfg.freebuff.turnTimeoutSec));
+      task.reasoning = reasoning || this.cfg.freebuff.reasoning;
       task.freebuff = {
         ...emptyFreebuffState(),
         pendingKind: 'brief',
@@ -160,7 +168,11 @@ export class TaskManager extends EventEmitter {
     return task;
   }
 
-  continue(id: string, message: string, opts: { verify?: string | null; maxSteps?: number } = {}): Task {
+  continue(id: string, message: string, opts: { verify?: string | null; maxSteps?: number; reasoning?: string } = {}): Task {
+    const reasoning = opts.reasoning?.trim().toLowerCase();
+    if (reasoning && !isReasoningChoice(reasoning)) {
+      throw new TaskInputError(`Niveau de réflexion inconnu : "${opts.reasoning}" (attendu : ${REASONING_CHOICES.join(', ')}).`);
+    }
     const task = this.mustGet(id);
     if (ACTIVE_STATUSES.has(task.status)) throw new TaskInputError(`La tâche ${id} est encore en cours (${task.status}) : attends-la ou annule-la.`);
     if (!message?.trim()) throw new TaskInputError('Le message de suivi est vide.');
@@ -169,6 +181,7 @@ export class TaskManager extends EventEmitter {
     else this.assertProviderReady(providerFor(this.cfg, task.provider));
     if (opts.verify !== undefined) task.verify = opts.verify?.trim() || undefined;
     if (opts.maxSteps) task.maxSteps = Math.max(3, Math.min(300, opts.maxSteps));
+    if (reasoning && task.provider === 'freebuff') task.reasoning = reasoning;
     task.status = 'queued';
     task.reason = undefined;
     task.verifyResult = undefined;

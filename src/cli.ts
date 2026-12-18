@@ -50,18 +50,19 @@ Tâches (sans passer par Claude)
       --provider <nom>        freebuff (défaut) | deepseek | openrouter | ollama | lmstudio | custom
       --worktree              Travailler dans un worktree git jetable
       --turn-timeout <s>      Freebuff : délai max par tour
+      --reasoning <niveau>    Freebuff : auto (défaut, le plus poussé) | instant | balanced | high | max | ultra
       --model <id>            Modèle (Freebuff : fournisseur/modèle ; API : défaut de la config)
       --max-steps <n>         Budget d'étapes (worker API)
       --context <f1,f2>       Fichiers à précharger
   tasks [--limit N]           Liste les tâches
   show <id>                   Rapport d'une tâche (id complet ou derniers caractères)
   diff <id> [chemin]          Diff des modifications d'une tâche
-  continue <id> "<message>"   Relance le worker avec des consignes
+  continue <id> "<message>"   Relance le worker avec des consignes [--reasoning <niveau>]
   revert <id> [--force]       Annule les modifications d'une tâche
   cancel <id>                 Annule une tâche en cours
 
 Configuration : MAESTRO_DEFAULT_PROVIDER (freebuff par défaut), MAESTRO_FREEBUFF_MODEL,
-MAESTRO_FREEBUFF_TURN_TIMEOUT ; worker API : MAESTRO_PROVIDER (deepseek|openrouter|ollama|lmstudio|custom),
+MAESTRO_FREEBUFF_REASONING, MAESTRO_FREEBUFF_TURN_TIMEOUT ; worker API : MAESTRO_PROVIDER (deepseek|openrouter|ollama|lmstudio|custom),
 MAESTRO_MODEL, MAESTRO_BASE_URL, DEEPSEEK_API_KEY / OPENROUTER_API_KEY / MAESTRO_API_KEY ;
 ou le fichier ~/.maestro/config.json.`;
 
@@ -271,7 +272,7 @@ function freebuffReport(cfg: MaestroConfig, lines: string[], ok: (s: string) => 
   if (holder && processAlive(holder.pid)) lines.push(`  File : pseudo-terminal occupé par la tâche ${holder.taskId} (maestro pid ${holder.pid})`);
   else lines.push('  File : libre');
   lines.push(`  ${describeLedger(ledgerFor(cfg).status())}`);
-  lines.push(`  Modèle : ${cfg.freebuff.model ?? 'celui choisi dans Freebuff'} · délai par tour ${cfg.freebuff.turnTimeoutSec}s · relances ${cfg.freebuff.autoFixAttempts}`);
+  lines.push(`  Modèle : ${cfg.freebuff.model ?? 'celui choisi dans Freebuff'} · réflexion ${cfg.freebuff.reasoning} · délai par tour ${cfg.freebuff.turnTimeoutSec}s · relances ${cfg.freebuff.autoFixAttempts}`);
   return usable;
 }
 
@@ -394,10 +395,11 @@ async function main(): Promise<number> {
       provider: flagStr(p, 'provider'),
       worktree: Boolean(p.flags.worktree),
       turnTimeoutSec: flagInt(p, 'turn-timeout'),
+      reasoning: flagStr(p, 'reasoning'),
       title: flagStr(p, 'title'),
       contextFiles: flagStr(p, 'context')?.split(',').map((s) => s.trim()).filter(Boolean),
     });
-    process.stdout.write(`${bold(`Tâche ${task.id}`)} · ${task.provider === 'freebuff' ? `freebuff · ${task.model}` : task.model} · ${task.workspace}\n`);
+    process.stdout.write(`${bold(`Tâche ${task.id}`)} · ${task.provider === 'freebuff' ? `freebuff · ${task.model === 'freebuff' ? 'modèle choisi dans Freebuff' : task.model} · réflexion ${task.reasoning}` : task.model} · ${task.workspace}\n`);
     return follow(manager, store, task.id);
   }
 
@@ -435,7 +437,7 @@ async function main(): Promise<number> {
     }
     case 'continue': {
       const message = p.positional.join(' ').trim();
-      const t = manager.continue(id, message, { verify: flagStr(p, 'verify') });
+      const t = manager.continue(id, message, { verify: flagStr(p, 'verify'), reasoning: flagStr(p, 'reasoning') });
       process.stdout.write(`${bold(`Relance de ${t.id}`)} (passe ${t.runs})\n`);
       return follow(manager, store, t.id);
     }

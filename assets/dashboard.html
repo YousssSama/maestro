@@ -140,6 +140,11 @@
   .diff .del { background: var(--del); color: var(--del-text); }
   .diff .hunk { background: var(--hunk); color: var(--muted); }
   .muted { color: var(--muted); }
+  .screen { font-family: var(--mono); font-size: 11.5px; line-height: 1.25; background: #0d1117; color: #d6deeb; border-radius: 10px; padding: 12px 14px; overflow: auto; white-space: pre; margin: 0; }
+  .warnbox { border: 1px solid #e0a100; background: rgba(224,161,0,.10); border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; }
+  .warnbox b { display: block; margin-bottom: 4px; }
+  .warnbox li { margin: 2px 0; font-size: 12.5px; word-break: break-all; }
+  .fbtag { font-size: 10.5px; font-weight: 650; letter-spacing: .02em; color: #7c3aed; }
   @media (max-width: 860px) { main { grid-template-columns: 1fr; } aside { max-height: 40vh; } .stats { display: none; } }
 </style>
 </head>
@@ -151,11 +156,13 @@
       <div><h1>maestro</h1><p>Opus orchestre · le worker exécute</p></div>
     </div>
     <span class="pill" id="provider"><span class="dot" id="keydot"></span><span id="providerText">…</span></span>
+    <span class="pill" id="fbpill" title=""><span class="dot" id="fbdot"></span><span id="fbText">Freebuff…</span></span>
     <div class="stats">
       <div class="stat"><b id="stActive">–</b><span>Actives</span></div>
       <div class="stat"><b id="stTotal">–</b><span>Tâches</span></div>
       <div class="stat"><b id="stRate">–</b><span>Réussite</span></div>
-      <div class="stat"><b id="stTokens">–</b><span>Tokens worker</span></div>
+      <div class="stat"><b id="stSession">–</b><span>Session Freebuff</span></div>
+      <div class="stat"><b id="stTokens">–</b><span>Tokens API</span></div>
       <div class="stat"><b id="stCost">–</b><span>Coût total</span></div>
     </div>
   </header>
@@ -183,7 +190,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ACTIVE = new Set(['queued', 'running', 'verifying']);
   const LABEL = { queued: 'En attente', running: 'En cours', verifying: 'Vérification', done: 'Terminée', failed: 'Échec', blocked: 'Bloquée', cancelled: 'Annulée', interrupted: 'Interrompue' };
-  const state = { tasks: [], filter: 'all', q: '', selected: null, tab: 'activity', detail: null, diff: null, diffFor: null };
+  const state = { tasks: [], filter: 'all', q: '', selected: null, tab: 'activity', detail: null, diff: null, diffFor: null, screen: '', info: null };
 
   const fmtTok = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n || 0);
   const fmtCost = (u) => !u ? '$0' : u < 0.01 ? '$' + u.toFixed(4) : '$' + u.toFixed(3);
@@ -198,9 +205,17 @@
   async function loadInfo() {
     try {
       const i = await getJSON('/api/info');
-      $('#providerText').textContent = `${i.provider} · ${i.model} · v${i.version}`;
+      state.info = i;
+      $('#providerText').textContent = `API ${i.provider} · ${i.model} · v${i.version}`;
       $('#keydot').className = 'dot ' + (i.keyConfigured ? 'ok' : 'err');
       $('#provider').title = i.keyConfigured ? 'Clé API configurée' : 'Aucune clé API détectée par ce processus';
+      const fb = i.freebuff;
+      const fbOk = fb.version && fb.auth;
+      $('#fbText').textContent = fb.version ? `Freebuff ${fb.version}${i.defaultProvider === 'freebuff' ? ' · par défaut' : ''}${fb.busyWith ? ' · occupé' : ''}` : 'Freebuff indisponible';
+      $('#fbdot').className = 'dot ' + (fbOk ? 'ok' : 'err');
+      $('#fbpill').title = [fb.error, fb.auth ? 'Connecté' : 'Non connecté : lance freebuff login', fb.session, fb.busyWith ? 'Tâche en cours : ' + fb.busyWith : ''].filter(Boolean).join('\n');
+      $('#stSession').textContent = fb.remainingMs > 0 ? Math.round(fb.remainingMs / 60000) + ' min' : (fb.perDay > 0 ? (fb.perDay - fb.usedToday) + '/' + fb.perDay : 'libre');
+      $('#stSession').parentElement.title = fb.session;
     } catch { /* hors ligne */ }
   }
 
@@ -230,7 +245,7 @@
     el.innerHTML = items.map((t) => `
       <button class="item" data-id="${esc(t.id)}" aria-current="${t.id === state.selected}">
         <div class="row"><span class="title">${esc(t.title)}</span>${badge(t.status)}</div>
-        <div class="meta"><span>${esc(base(t.workspace))}</span><span>${t.steps} ét.</span>${t.mode === 'code' ? `<span>${t.files} fich.</span>` : '<span>lecture</span>'}<span>${fmtCost(t.usage.costUsd)}</span><span>${ago(t.createdAt)}</span></div>
+        <div class="meta">${t.provider === 'freebuff' ? '<span class="fbtag">FREEBUFF</span>' : ''}<span>${esc(base(t.workspace))}</span><span>${t.provider === 'freebuff' ? t.turns + ' tour(s)' : t.steps + ' ét.'}</span>${t.mode === 'code' || t.files ? `<span>${t.files} fich.</span>` : '<span>lecture</span>'}${t.warnings ? `<span title="alertes">⚠ ${t.warnings}</span>` : ''}${t.provider === 'freebuff' ? '' : `<span>${fmtCost(t.usage.costUsd)}</span>`}<span>${ago(t.createdAt)}</span></div>
       </button>`).join('');
   }
 
@@ -255,7 +270,10 @@
       case 'created': return row('sys', '＋', `Tâche créée · ${esc(e.mode)} · ${esc(e.model)}`);
       case 'continued': return row('say', '↻', `<b>Relance n°${esc(e.run)} par l'orchestrateur</b><div class="say" style="margin-top:4px">${esc(e.message)}</div>`);
       case 'status': return row(e.status === 'done' ? 'ok' : ['failed', 'cancelled'].includes(e.status) ? 'err' : 'sys', '●', `Statut : <b>${esc(LABEL[e.status] || e.status)}</b>${e.reason ? ' — ' + esc(e.reason) : ''}`);
-      case 'notice': return row('sys', 'i', esc(e.message));
+      case 'notice': case 'freebuff': return row('sys', 'i', esc(e.message));
+      case 'warning': return row('err', '⚠', `<b>${esc(e.message)}</b>`);
+      case 'turn_start': return row('call', '⇢', `<b>Tour ${esc(e.turn)}</b> envoyé à Freebuff (${e.kind === 'fix' ? 'correction après vérification' : e.kind === 'followup' ? 'suivi de l\'orchestrateur' : 'brief'})${e.session ? ` <span class="muted">· ${esc(e.session)}</span>` : ''}`);
+      case 'turn_end': return row(e.status === 'completed' ? 'ok' : 'err', '⇠', `Tour ${esc(e.turn)} : <b>${esc(e.status)}</b> en ${fmtDur(e.latencyMs)} · ${esc(e.steps)} étape(s) · ${esc(e.files)} fichier(s) touché(s)`);
       case 'cancel_requested': return row('err', '■', 'Annulation demandée');
       case 'reverted': return row('sys', '↺', `Annulation des modifications : ${(e.reverted || []).length} fichier(s) restauré(s)`);
       default: return row('sys', '·', esc(e.type));
@@ -291,20 +309,25 @@
     const add = t.files.reduce((s, f) => s + f.added, 0), rem = t.files.reduce((s, f) => s + f.removed, 0);
     const v = t.verifyResult;
 
+    const fbt = t.provider === 'freebuff';
+    const fb = t.freebuff || { turns: 0, latenciesMs: [] };
+    const lat = fb.latenciesMs.length ? fb.latenciesMs.reduce((a, b) => a + b, 0) / fb.latenciesMs.length : 0;
     const tabs = [
       ['activity', 'Activité', events.length],
+      ...(fbt ? [['screen', 'Écran Freebuff', '']] : []),
       ['report', 'Rapport', ''],
-      ...(t.mode === 'code' ? [['diff', 'Diff', t.files.length]] : []),
+      ...(t.mode === 'code' || t.files.length ? [['diff', 'Diff', t.files.length]] : []),
       ['brief', 'Brief', ''],
     ];
     if (!tabs.some(([k]) => k === state.tab)) state.tab = 'activity';
 
     let body = '';
     if (state.tab === 'activity') body = `<div class="timeline">${events.join('') || '<p class="muted">Pas encore d\'activité.</p>'}</div>`;
+    if (state.tab === 'screen') body = `<p class="muted" style="margin:0 0 8px">Écran du pseudo-terminal Freebuff (publicités comprises), ${active ? 'en direct' : 'dernier état'}. Surface de supervision : en cas de doute, annule la tâche.</p><pre class="screen">${esc(state.screen) || 'Pas encore d\'écran.'}</pre>`;
     if (state.tab === 'report') {
-      body = `<div class="block"><h3>Résumé du worker</h3><div class="prose">${t.summary ? esc(t.summary) : '<span class="muted">' + (active ? 'Disponible à la fin de la tâche.' : 'Aucun résumé.') + '</span>'}</div></div>`;
-      if (t.mode === 'code') {
-        body += `<div class="block"><h3>Fichiers modifiés · <span class="plus">+${add}</span> <span class="minus">−${rem}</span></h3>${t.files.length ? `<table>${t.files.map((f) => { const k = f.status === 'created' ? 'A' : f.status === 'deleted' ? 'D' : 'M'; return `<tr><td style="width:28px"><span class="tag ${k}">${k}</span></td><td class="m">${esc(f.path)}</td><td class="num"><span class="plus">+${f.added}</span> <span class="minus">−${f.removed}</span></td></tr>`; }).join('')}</table>` : '<span class="muted">Aucun.</span>'}${t.otherChanges.length ? `<p class="muted" style="margin:10px 0 0">Changés par des commandes : ${t.otherChanges.map(esc).join(', ')}</p>` : ''}</div>`;
+      body = `<div class="block"><h3>${fbt ? 'Réponse de Freebuff' : 'Résumé du worker'}</h3><div class="prose">${t.summary ? esc(t.summary) : '<span class="muted">' + (active ? 'Disponible à la fin de la tâche.' : 'Aucun résumé.') + '</span>'}</div></div>`;
+      if (t.mode === 'code' || t.files.length) {
+        body += `<div class="block"><h3>Fichiers modifiés · <span class="plus">+${add}</span> <span class="minus">−${rem}</span></h3>${t.files.length ? `<table>${t.files.map((f) => { const k = f.status === 'created' ? 'A' : f.status === 'deleted' ? 'D' : 'M'; return `<tr><td style="width:28px"><span class="tag ${k}">${k}</span></td><td class="m">${esc(f.path)}</td><td class="num">${f.secret ? '<span class="muted">sensible · masqué</span>' : `<span class="plus">+${f.added}</span> <span class="minus">−${f.removed}</span>`}</td></tr>`; }).join('')}</table>` : '<span class="muted">Aucun.</span>'}${t.otherChanges.length ? `<p class="muted" style="margin:10px 0 0">Changés par des commandes : ${t.otherChanges.map(esc).join(', ')}</p>` : ''}</div>`;
       }
       if (v) body += `<div class="block"><h3>Vérification · tentative ${v.attempt}/${1 + t.autoFixAttempts}</h3><div><span class="arg" style="font-family:var(--mono)">$ ${esc(v.command)}</span> → <b class="${v.passed ? 'plus' : 'minus'}">${v.passed ? 'OK' : v.timedOut ? 'délai dépassé' : 'code ' + esc(v.exitCode)}</b> <span class="muted">· ${fmtDur(v.durationMs)}</span></div>${v.outputTail ? `<pre>${esc(v.outputTail)}</pre>` : ''}</div>`;
       else if (t.verify) body += `<div class="block"><h3>Vérification</h3><span class="arg" style="font-family:var(--mono)">$ ${esc(t.verify)}</span> <span class="muted">· en attente</span></div>`;
@@ -318,13 +341,19 @@
     el.innerHTML = `<div class="wrap">
       <div class="head"><div style="flex:1;min-width:0"><h2>${esc(t.title)}</h2><div class="sub">${esc(t.id)} · ${esc(t.workspace)}</div></div>${badge(t.status)}${active ? '<button class="btn" id="cancel">Annuler</button>' : ''}</div>
       ${t.reason && !active ? `<div class="reason ${t.status === 'failed' ? 'err' : ''}">${esc(t.reason)}</div>` : ''}
+      ${t.warnings && t.warnings.length ? `<div class="warnbox"><b>⚠ Alertes de sécurité (${t.warnings.length})</b><ul style="margin:0;padding-left:18px">${t.warnings.map((w) => '<li>' + esc(w) + '</li>').join('')}</ul></div>` : ''}
+      ${t.worktree ? `<div class="reason">Worktree jetable : <span class="m">${esc(t.worktree.root)}</span> · base ${esc(t.worktree.head.slice(0, 10))}${t.worktree.dirtySource ? ' · ⚠ modifications non commitées absentes' : ''}</div>` : ''}
       <div class="grid">
-        <div class="cell"><span>Étapes</span><b>${t.steps}<small> / ${t.maxSteps}${t.runs > 1 ? ' · ' + t.runs + ' passes' : ''}</small></b><div class="progress"><i style="width:${stepsPct}%"></i></div></div>
+        ${fbt ? `<div class="cell"><span>Tours Freebuff</span><b>${fb.turns}<small>${t.runs > 1 ? ' · ' + t.runs + ' passes' : ''} · ${t.steps} étapes</small></b></div>
+        <div class="cell"><span>Latence par tour</span><b>${lat ? fmtDur(Math.round(lat)) : '–'}</b><small>${fb.latenciesMs.length ? 'max ' + fmtDur(Math.max(...fb.latenciesMs)) : 'attendu : 5 à 60 s'}</small></div>
+        <div class="cell"><span>Durée</span><b>${fmtDur(elapsed(t))}</b></div>
+        <div class="cell"><span>Session</span><b>${state.info && state.info.freebuff.remainingMs > 0 ? Math.round(state.info.freebuff.remainingMs / 60000) + ' min' : '–'}</b><small>${state.info ? state.info.freebuff.usedToday + (state.info.freebuff.perDay > 0 ? '/' + state.info.freebuff.perDay : '') + " ouverte(s) aujourd'hui" : ''}</small></div>
+        <div class="cell"><span>Modèle</span><b title="conversation ${esc(fb.chatId || '')}">${esc(fb.model || t.model)}</b><small>réflexion ${esc(fb.effort || t.reasoning || '?')} · freebuff ${esc(fb.version || '')} · ${t.mode === 'code' ? 'écriture' : 'lecture seule'}</small></div>` : `<div class="cell"><span>Étapes</span><b>${t.steps}<small> / ${t.maxSteps}${t.runs > 1 ? ' · ' + t.runs + ' passes' : ''}</small></b><div class="progress"><i style="width:${stepsPct}%"></i></div></div>
         <div class="cell"><span>Durée</span><b>${fmtDur(elapsed(t))}</b></div>
         <div class="cell"><span>Tokens</span><b>${fmtTok(tok)}</b><small>cache ${cachePct} % · sortie ${fmtTok(t.usage.completionTokens)}</small></div>
         <div class="cell"><span>Coût estimé</span><b>${fmtCost(t.usage.costUsd)}</b></div>
-        <div class="cell"><span>Modèle</span><b title="${esc(t.provider)}">${esc(t.model)}</b><small>${t.mode === 'code' ? 'écriture' : 'lecture seule'}</small></div>
-        ${t.mode === 'code' ? `<div class="cell"><span>Fichiers</span><b>${t.files.length} <small><span class="plus">+${add}</span> <span class="minus">−${rem}</span></small></b></div>` : ''}
+        <div class="cell"><span>Modèle</span><b title="${esc(t.provider)}">${esc(t.model)}</b><small>${t.mode === 'code' ? 'écriture' : 'lecture seule'}</small></div>`}
+        ${t.mode === 'code' || t.files.length ? `<div class="cell"><span>Fichiers</span><b>${t.files.length} <small><span class="plus">+${add}</span> <span class="minus">−${rem}</span></small></b></div>` : ''}
       </div>
       <div class="tabs" role="tablist">${tabs.map(([k, l, n]) => `<button class="tab" role="tab" data-tab="${k}" aria-selected="${state.tab === k}">${l}${n !== '' ? `<span class="n">${n}</span>` : ''}</button>`).join('')}</div>
       ${body}
@@ -350,6 +379,7 @@
     try {
       state.detail = await getJSON('/api/tasks/' + encodeURIComponent(state.selected));
       if (state.tab === 'diff') await loadDiff();
+      if (state.tab === 'screen') await loadScreen();
       renderDetail();
     } catch { /* ignore */ }
   }
@@ -362,6 +392,12 @@
     const r = await fetch('/api/tasks/' + encodeURIComponent(t.id) + '/diff', { cache: 'no-store' });
     state.diff = await r.text();
     state.diffFor = key;
+  }
+
+  async function loadScreen() {
+    if (!state.selected) return;
+    const r = await fetch('/api/tasks/' + encodeURIComponent(state.selected) + '/screen', { cache: 'no-store' });
+    state.screen = r.ok ? await r.text() : '';
   }
 
   function syncHash() {
@@ -381,7 +417,7 @@
   (() => {
     const [id, tab] = decodeURIComponent(location.hash.slice(1)).split('/');
     if (id) state.selected = id;
-    if (['activity', 'report', 'diff', 'brief'].includes(tab)) state.tab = tab;
+    if (['activity', 'screen', 'report', 'diff', 'brief'].includes(tab)) state.tab = tab;
   })();
 
   $('#list').addEventListener('click', (e) => { const b = e.target.closest('.item'); if (b) select(b.dataset.id); });
@@ -394,7 +430,7 @@
   $('#q').addEventListener('input', (e) => { state.q = e.target.value.trim(); renderList(); });
   $('#detail').addEventListener('click', async (e) => {
     const tab = e.target.closest('.tab');
-    if (tab) { state.tab = tab.dataset.tab; syncHash(); if (state.tab === 'diff') { renderDetail(); await loadDiff(); } renderDetail(); return; }
+    if (tab) { state.tab = tab.dataset.tab; syncHash(); if (state.tab === 'diff') { renderDetail(); await loadDiff(); } if (state.tab === 'screen') await loadScreen(); renderDetail(); return; }
     if (e.target.id === 'cancel') {
       e.target.disabled = true;
       await fetch('/api/tasks/' + encodeURIComponent(state.selected) + '/cancel', { method: 'POST', headers: { 'x-maestro': '1' } });
@@ -405,6 +441,9 @@
   loadInfo();
   refreshList().then(() => { if (state.selected) refreshDetail(true); });
   setInterval(refreshList, 2000);
+  setInterval(loadInfo, 15000);
+  // Écran Freebuff en direct (1 s) pendant une tâche active.
+  setInterval(async () => { const s = state.tasks.find((t) => t.id === state.selected); if (state.tab === 'screen' && s && ACTIVE.has(s.status)) { await loadScreen(); renderDetail(); } }, 1000);
   setInterval(() => { const s = state.tasks.find((t) => t.id === state.selected); if (s && ACTIVE.has(s.status)) refreshDetail(true); else refreshDetail(false); }, 1500);
 })();
 </script>

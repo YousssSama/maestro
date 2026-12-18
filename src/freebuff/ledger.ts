@@ -4,7 +4,9 @@ import path from 'node:path';
 /**
  * Comptabilité des sessions Freebuff : une session est une fenêtre (une heure par défaut)
  * ouverte au premier message ; Freebuff la reprend si on relance la CLI avant son terme.
- * maestro coupe à la frontière, et refuse d'en ouvrir au-delà du quota quotidien.
+ * maestro coupe à la frontière. Les limites quotidiennes appartiennent à Freebuff (elles dépendent
+ * du compte, du forfait et du modèle) : maestro s'arrête sur ses écrans de limite. Un plafond
+ * local optionnel (perDay > 0) peut s'y ajouter.
  */
 
 export interface SessionWindow {
@@ -18,6 +20,7 @@ export interface LedgerStatus {
   /** Temps restant dans la fenêtre active (0 sans fenêtre). */
   remainingMs: number;
   usedToday: number;
+  /** Plafond local (0 = aucun). */
   perDay: number;
   minutes: number;
 }
@@ -76,9 +79,9 @@ export class SessionLedger {
   begin(taskId: string, now = Date.now()): SessionWindow {
     const st = this.status(now);
     if (st.active) return st.active;
-    if (st.usedToday >= this.perDay) {
+    if (this.perDay > 0 && st.usedToday >= this.perDay) {
       throw new QuotaExhausted(
-        `Quota de sessions Freebuff atteint pour aujourd'hui (${st.usedToday}/${this.perDay} sessions d'${this.minutes} min). Reprends demain, ou choisis explicitement un autre worker (provider: "deepseek").`,
+        `Plafond local de sessions Freebuff atteint pour aujourd'hui (${st.usedToday}/${this.perDay} sessions d'${this.minutes} min, réglage freebuff.sessionsPerDay de maestro). Reprends demain, relève le plafond, ou choisis explicitement un autre worker (provider: "deepseek").`,
       );
     }
     const w: SessionWindow = { start: new Date(now).toISOString(), end: new Date(now + this.minutes * 60_000).toISOString(), taskId };
@@ -103,7 +106,7 @@ export function fmtRemaining(ms: number): string {
 
 /** Ligne de décompte affichée dans les rapports et le tableau de bord. */
 export function describeLedger(st: LedgerStatus): string {
-  const left = Math.max(0, st.perDay - st.usedToday);
-  if (st.active) return `Session Freebuff en cours : ${fmtRemaining(st.remainingMs)} restantes · ${st.usedToday}/${st.perDay} sessions utilisées aujourd'hui`;
-  return `Aucune session Freebuff ouverte · ${left}/${st.perDay} sessions disponibles aujourd'hui (${st.minutes} min chacune)`;
+  const used = st.perDay > 0 ? `${st.usedToday}/${st.perDay} sessions (plafond local)` : `${st.usedToday} session(s)`;
+  if (st.active) return `Session Freebuff en cours : ${fmtRemaining(st.remainingMs)} restantes · ${used} ouverte(s) par maestro aujourd'hui`;
+  return `Aucune session Freebuff ouverte par maestro · ${used} aujourd'hui (${st.minutes} min chacune ; limites du compte : celles de Freebuff)`;
 }

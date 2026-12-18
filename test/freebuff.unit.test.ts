@@ -1,15 +1,17 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { describeLedger, QuotaExhausted, SessionLedger } from '../src/freebuff/ledger.js';
 import { acquireFreebuff, readHolder } from '../src/freebuff/lock.js';
-import { applyModel, isModelId, restorePendingModel } from '../src/freebuff/model.js';
+import { applyModel, applySettings, isModelId, restorePendingModel } from '../src/freebuff/model.js';
 import { freebuffBrief, freebuffFixMessage } from '../src/freebuff/prompts.js';
-import { classifyScreen, inputIsEmpty, parseModelMenu } from '../src/freebuff/screen.js';
+import { effortLabel, expectedLabel, modelIdFromDisplay, pickEffort, planReasoning } from '../src/freebuff/reasoning.js';
+import { classifyScreen, inputIsEmpty, parseModelMenu, statusEffort } from '../src/freebuff/screen.js';
 import { commands, digestTurn, type FbMessage, userCount, writtenPaths } from '../src/freebuff/transcript.js';
 import { type FbEvent, LogTail, parseLogLine, TurnTracker } from '../src/freebuff/turn.js';
 import { Journal } from '../src/journal.js';
-import { outsideToolWrites, scanOutside } from '../src/perimeter.js';
+import { defaultPerimeter, outsideToolWrites, scanOutside } from '../src/perimeter.js';
 import { redactSecrets } from '../src/redact.js';
 import { TurnSnapshot } from '../src/snapshot.js';
 import { Workspace } from '../src/workspace.js';
@@ -227,6 +229,65 @@ describe('sessions horaires', () => {
     l.close(now + 3_600_100);
     expect(l.status(now + 3_600_200).active).toBeNull();
   });
+
+  it('sans plafond local (défaut) : seules les limites de Freebuff comptent', () => {
+    const l = new SessionLedger(path.join(tmpDir('ledger'), 's.json'), 60, 0);
+    const now = Date.now();
+    for (let i = 0; i < 10; i++) l.begin(`t${i}`, now + i * 3_600_001);
+    expect(l.status(now + 9 * 3_600_001 + 1000).usedToday).toBeGreaterThan(0);
+    expect(describeLedger(l.status(now + 9 * 3_600_001 + 60_000))).toMatch(/limites du compte|ouverte\(s\) par maestro/);
+  });
+});
+
+describe('niveau de réflexion Freebuff', () => {
+  const DS = ['minimal', 'low', 'high', 'max'];
+  it('libellés et choix, comme dans Freebuff 0.2.39', () => {
+    expect(DS.map((e) => effortLabel(e, DS))).toEqual(['Instant', 'Balanced', 'High', 'Max']);
+    expect(['low', 'medium', 'high', 'ultra'].map((e) => effortLabel(e, ['low', 'medium', 'high', 'ultra']))).toEqual(['Low', 'Balanced', 'High', 'Ultra']);
+    expect(pickEffort('auto', DS)).toEqual({ effort: 'max', label: 'Max' });
+    expect(pickEffort('instant', DS)).toEqual({ effort: 'minimal', label: 'Instant' });
+    expect(pickEffort('balanced', DS)).toEqual({ effort: 'low', label: 'Balanced' });
+    expect(pickEffort('high', DS)).toEqual({ effort: 'high', label: 'High' });
+    expect(pickEffort('ultra', DS)).toEqual({ effort: 'max', label: 'Max', note: "Ultra n'existe pas pour ce modèle : Max utilisé" });
+    expect(pickEffort('auto', ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])?.label).toBe('Ultra');
+    expect(pickEffort('balanced', ['low', 'high'])).toMatchObject({ effort: 'high', note: expect.stringMatching(/Balanced n'existe pas/) });
+    expect(pickEffort('instant', ['low', 'high'])).toMatchObject({ effort: 'low', label: 'Low' });
+  });
+
+  it('noms affichés, barre d\'état et plan par modèle', () => {
+    expect(modelIdFromDisplay('DeepSeek V4.1 Flash 10/17')).toBe('deepseek/deepseek-v4-flash');
+    expect(modelIdFromDisplay('DeepSeek V4.1 Flash Fast')).toBe('deepseek/deepseek-v4-flash-fast');
+    expect(modelIdFromDisplay('Fake Flash')).toBeUndefined();
+    expect(statusEffort([' DeepSeek V4.1 Flash Fast • Balanced · ~\\x · /model to change · Chat: New chat'])).toBe('Balanced');
+    expect(classifyScreen(fs.readFileSync(path.join(FIX, 'screen-idle.txt'), 'utf8')).effort).toBeTruthy();
+    const plan = planReasoning('high');
+    expect(Object.keys(plan.efforts)).toEqual(expect.arrayContaining(['deepseek/deepseek-v4-flash-fast', 'z-ai/glm-5.3-flash']));
+    expect(expectedLabel(plan, 'DeepSeek V4.1 Flash Fast')?.label).toBe('High');
+    expect(Object.keys(planReasoning('max', 'deepseek/deepseek-v4-flash').efforts)).toEqual(['deepseek/deepseek-v4-flash']);
+  });
+
+  it('settings.json : niveau écrit dans les deux clés puis restauré, même après un arrêt brutal', () => {
+    const fb = tmpDir('fbhome');
+    const settings = path.join(fb, 'settings.json');
+    const marker = path.join(tmpDir('m'), 'marker.json');
+    fs.writeFileSync(settings, JSON.stringify({ freebuffCatalogReasoningEfforts: { a: 'low' }, keep: true }));
+    const o = applySettings(fb, { efforts: { 'deepseek/deepseek-v4-flash': 'max' } }, marker);
+    const during = JSON.parse(fs.readFileSync(settings, 'utf8'));
+    expect(during.freebuffReasoningEfforts).toEqual({ 'deepseek/deepseek-v4-flash': 'max' });
+    expect(during.freebuffCatalogReasoningEfforts).toEqual({ a: 'low', 'deepseek/deepseek-v4-flash': 'max' });
+    expect(during.freebuffModel).toBeUndefined();
+    o.restore();
+    expect(JSON.parse(fs.readFileSync(settings, 'utf8'))).toEqual({ freebuffCatalogReasoningEfforts: { a: 'low' }, keep: true });
+    // Arrêt brutal : le marqueur suffit à restaurer.
+    applySettings(fb, { model: 'deepseek/deepseek-v4-flash', efforts: { 'deepseek/deepseek-v4-flash': 'minimal' } }, marker);
+    expect(restorePendingModel(marker)).toBe(true);
+    expect(JSON.parse(fs.readFileSync(settings, 'utf8'))).toEqual({ freebuffCatalogReasoningEfforts: { a: 'low' }, keep: true });
+    // Marqueur d'une version précédente (clés du modèle seulement) : les autres clés ne sont pas touchées.
+    fs.writeFileSync(settings, JSON.stringify({ freebuffModel: 'x/y', freebuffReasoningEfforts: { b: 'high' } }));
+    fs.writeFileSync(marker, JSON.stringify({ pid: 999999, settingsFile: settings, original: {} }));
+    expect(restorePendingModel(marker)).toBe(true);
+    expect(JSON.parse(fs.readFileSync(settings, 'utf8'))).toEqual({ freebuffReasoningEfforts: { b: 'high' } });
+  });
 });
 
 describe('verrou : un seul pseudo-terminal Freebuff', () => {
@@ -284,8 +345,15 @@ describe('sécurité', () => {
     fs.writeFileSync(path.join(outside, 'deep', 'new.txt'), 'x');
     fs.mkdirSync(path.join(outside, 'node_modules'), { recursive: true });
     fs.writeFileSync(path.join(outside, 'node_modules', 'ignored.txt'), 'x');
+    fs.writeFileSync(path.join(outside, 'deep', 'state.sqlite-wal'), 'x');
+    fs.mkdirSync(path.join(outside, '.codex'), { recursive: true });
+    fs.writeFileSync(path.join(outside, '.codex', 'log.txt'), 'x');
     const hits = scanOutside({ roots: [outside], exclude: [ws], since, depth: 3, maxEntries: 1000, timeBudgetMs: 2000 });
     expect(hits).toEqual([path.join(outside, 'deep', 'new.txt')]);
+    // Le dossier temporaire du système (partagé par tous les programmes) n'est jamais balayé.
+    const per = defaultPerimeter(ws, []);
+    expect(per.roots.map((r) => r.toLowerCase())).not.toContain(path.resolve(os.tmpdir()).toLowerCase());
+    expect(per.exclude.map((r) => r.toLowerCase())).toContain(path.resolve(os.tmpdir()).toLowerCase());
   });
 
   it('instantané par tour : créations, modifications, suppressions, secret masqué', () => {

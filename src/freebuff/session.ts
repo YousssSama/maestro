@@ -368,7 +368,9 @@ export class FreebuffSession {
     if (this.pump) clearInterval(this.pump);
     this.publishScreen();
     const tree = this.pty.exit ? [] : descendants(this.pty.pid);
-    if (!this.pty.exit) {
+    // Sur un écran qui attend une décision humaine, aucune touche : Entrée y vaudrait acceptation.
+    const blocking = !this.pty.exit && BLOCKING_STATES.has(classifyScreen(this.pty.screen()).state);
+    if (!this.pty.exit && !blocking) {
       this.pty.write('\x1b');
       await sleep(300);
       this.pty.write('/exit');

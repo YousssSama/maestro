@@ -4,6 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { type MaestroConfig, PROVIDER_CHOICES } from './config.js';
+import { REASONING_CHOICES } from './freebuff/reasoning.js';
 import { startDashboard } from './dashboard.js';
 import { describeLedger } from './freebuff/ledger.js';
 import { ledgerFor } from './freebuff/worker.js';
@@ -76,7 +77,7 @@ export async function runMcpServer(cfg: MaestroConfig): Promise<void> {
       title: 'Déléguer une tâche au worker',
       description: `Confie une tâche de code à un worker, puis renvoie un rapport compact : réponse du worker, fichiers modifiés (+/−), résultat de la commande de vérification, alertes de sécurité.
 
-Workers (paramètre provider, défaut "${cfg.defaultProvider}") : "freebuff" = le CLI officiel Freebuff piloté dans un pseudo-terminal (gratuit ; une seule tâche à la fois sur la machine ; 5 à 60 s par tour ; sessions d'une heure, ${cfg.freebuff.sessionsPerDay} par jour ; s'arrête sur tout écran de connexion/quota) ; "deepseek" (ou openrouter, ollama…) = worker par API avec outils confinés (clé requise). Aucune bascule automatique entre workers.
+Workers (paramètre provider, défaut "${cfg.defaultProvider}") : "freebuff" = le CLI officiel Freebuff piloté dans un pseudo-terminal (gratuit ; une seule tâche à la fois sur la machine ; 5 à 60 s par tour ; sessions d'une heure, nombre par jour fixé par Freebuff selon le compte et le modèle ; s'arrête sur tout écran de connexion/limite ; paramètre reasoning pour le niveau de réflexion) ; "deepseek" (ou openrouter, ollama…) = worker par API avec outils confinés (clé requise). Aucune bascule automatique entre workers.
 
 Quand déléguer : travail volumineux mais facile à vérifier (générer/porter/traduire du code, boilerplate, tests, refactor mécanique, corrections guidées par un build ou des tests, exploration large en mode readonly). Ne délègue pas ce qui est court mais subtil (sécurité, conception, bug délicat) : fais-le toi-même.
 
@@ -100,6 +101,7 @@ Les tâches "code" d'un même dossier s'exécutent l'une après l'autre ; les t�
           .optional()
           .describe(`Modèle. Freebuff : id fournisseur/modèle (ex. "deepseek/deepseek-v4-flash", liste : maestro freebuff models) ; défaut : celui choisi dans Freebuff. API : défaut ${cfg.provider.model}.`),
         worktree: z.boolean().optional().describe('Travailler dans un worktree git jetable (dépôt git requis) : ton dossier reste intact ; le diff s\'applique ensuite avec git apply.'),
+        reasoning: z.enum(REASONING_CHOICES).optional().describe(`Freebuff : niveau de réflexion du modèle (défaut "${cfg.freebuff.reasoning}"). auto = le plus poussé que le modèle accepte (DeepSeek V4.1 Flash : Max ; Ultra n'existe que sur certains modèles). instant : changements mécaniques triviaux ; balanced : boilerplate, tests simples ; high : code courant ; max/ultra : bug difficile, conception, échec de vérification. Plus haut = tours plus longs.`),
         turn_timeout_seconds: z.number().int().min(30).max(7200).optional().describe(`Freebuff : délai max par tour (défaut ${cfg.freebuff.turnTimeoutSec}s) ; au-delà, interruption propre.`),
         max_steps: z.number().int().min(3).max(300).optional().describe(`Worker API : budget d'étapes (défaut ${cfg.limits.maxSteps}).`),
         wait_seconds: waitSchema,
@@ -121,6 +123,7 @@ Les tâches "code" d'un même dossier s'exécutent l'une après l'autre ; les t�
           provider: args.provider,
           worktree: args.worktree,
           turnTimeoutSec: args.turn_timeout_seconds,
+          reasoning: args.reasoning,
         });
         const final = await manager.wait(task.id, (args.wait_seconds ?? 240) * 1000, progressReporter(extra as Extra));
         return text(report(final));
@@ -163,12 +166,13 @@ Les tâches "code" d'un même dossier s'exécutent l'une après l'autre ; les t�
         message: z.string().min(1).describe('Consignes précises : quoi corriger, où, et le critère de réussite.'),
         verify: z.string().nullable().optional().describe('Remplace la commande de vérification (null pour la retirer).'),
         max_steps: z.number().int().min(3).max(300).optional(),
+        reasoning: z.enum(REASONING_CHOICES).optional().describe('Freebuff : change le niveau de réflexion pour cette relance (ex. "max" après un échec).'),
         wait_seconds: waitSchema,
       },
     },
     async (args, extra) => {
       try {
-        const t = manager.continue(args.task_id, args.message, { verify: args.verify, maxSteps: args.max_steps });
+        const t = manager.continue(args.task_id, args.message, { verify: args.verify, maxSteps: args.max_steps, reasoning: args.reasoning });
         const final = await manager.wait(t.id, (args.wait_seconds ?? 240) * 1000, progressReporter(extra as Extra));
         return text(report(final));
       } catch (err) {

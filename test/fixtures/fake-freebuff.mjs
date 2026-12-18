@@ -12,6 +12,8 @@
 //   @paywall                         affiche l'écran « Not enough hours » et attend
 //   @sleep <ms>                      attend avant de répondre
 // Démarrage : FAKE_FB_START=login|takeover affiche l'écran correspondant.
+// Comme le vrai binaire, lit au démarrage settings.json : freebuffModel (modèle affiché) et
+// freebuffReasoningEfforts (niveau de réflexion affiché) ; FAKE_FB_IGNORE_EFFORT=1 l'ignore.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,6 +35,18 @@ if (!home) {
   process.exit(3);
 }
 const chats = path.join(home, 'projects', path.basename(cwd), 'chats');
+let settings = {};
+try {
+  settings = JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8'));
+} catch {
+  /* pas de réglages */
+}
+const NAMES = { 'deepseek/deepseek-v4-flash': ['DeepSeek V4.1 Flash', ['minimal', 'low', 'high', 'max']], 'deepseek/deepseek-v4-flash-fast': ['DeepSeek V4.1 Flash Fast', ['minimal', 'low', 'high', 'max']] };
+const LABEL = { minimal: 'Instant', low: 'Balanced', high: 'High', max: 'Max' };
+const known = NAMES[settings.freebuffModel];
+const modelName = known ? known[0] : 'Fake Flash';
+const wantedEffort = known && !process.env.FAKE_FB_IGNORE_EFFORT ? settings.freebuffReasoningEfforts?.[settings.freebuffModel] : undefined;
+const effortName = wantedEffort && known[1].includes(wantedEffort) ? LABEL[wantedEffort] : 'Balanced';
 const stamp = () => new Date().toISOString().replace(/:/g, '-');
 const startDir = path.join(chats, stamp());
 fs.mkdirSync(startDir, { recursive: true });
@@ -83,7 +97,7 @@ function render() {
   out.push(`${box(input ? input.split('\n')[0].slice(0, W - 8) : '▍Enter a coding task or / for commands')}\r\n`);
   out.push(`╰${'─'.repeat(W - 2)}╯\r\n`);
   out.push(busy ? ' ■ Esc  working...\r\n' : '');
-  out.push(` Fake Flash • Balanced · ${path.basename(cwd)} · /model to change\r\n`);
+  out.push(` ${modelName} • ${effortName} · ${path.basename(cwd)} · /model to change\r\n`);
   process.stdout.write(out.join(''));
 }
 

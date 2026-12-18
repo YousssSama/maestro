@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { MaestroConfig } from '../src/config.js';
+import { startDashboard } from '../src/dashboard.js';
 import { processAlive } from '../src/freebuff/pty.js';
 import { type Task, TaskStore } from '../src/store.js';
 import { TaskManager } from '../src/tasks.js';
@@ -35,6 +36,7 @@ beforeEach(() => {
   delete process.env.FAKE_FB_START;
   delete process.env.FAKE_FB_NOAUTH;
   delete process.env.FAKE_FB_VERSION;
+  delete process.env.FAKE_FB_IGNORE_EFFORT;
   setup();
 });
 
@@ -50,6 +52,24 @@ const events = (id: string) => new TaskStore(home).events(id, 10_000);
 const node = (code: string) => `node -e "${code}"`;
 
 describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
+  it("tableau de bord : état de Freebuff, tours, écran retransmis (texte brut)", async () => {
+    const t = await run({ task: '@write a.txt A', workspace: ws });
+    expect(t.status).toBe('done');
+    const port = 43170 + Math.floor(Math.random() * 500);
+    const url = await startDashboard({ cfg, store: new TaskStore(home), manager, port, quiet: true });
+    expect(url).toBeTruthy();
+    const info = (await (await fetch(url + '/api/info')).json()) as { defaultProvider: string; freebuff: { version: string; auth: boolean; perDay: number; usedToday: number; session: string } };
+    expect(info.freebuff.version).toBe('0.2.39');
+    expect(info.freebuff.auth).toBe(true);
+    expect(info.freebuff.usedToday).toBe(1);
+    expect(info.freebuff.session).toMatch(/Session Freebuff/);
+    const list = (await (await fetch(url + '/api/tasks')).json()) as { tasks: { id: string; provider: string; turns: number; warnings: number }[] };
+    expect(list.tasks[0]).toMatchObject({ id: t.id, provider: 'freebuff', turns: 1, warnings: 0 });
+    const screen = await fetch(url + '/api/tasks/' + t.id + '/screen');
+    expect(screen.headers.get('content-type')).toMatch(/^text\/plain/);
+    expect(await screen.text()).toMatch(/Fake Flash|coding task/);
+  }, 60_000);
+
   it('tour complet : fichiers, vérification, réponse, diff puis revert', async () => {
     const t = await run({ task: '@write hello.txt Hello', workspace: ws, verify: node("process.exit(require('fs').readFileSync('hello.txt','utf8')==='Hello'?0:1)") });
     expect(t.status).toBe('done');
@@ -187,6 +207,41 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(JSON.parse(fs.readFileSync(path.join(fbHome, 'settings-seen.json'), 'utf8')).freebuffModel).toBe('deepseek/deepseek-v4-flash');
     expect(JSON.parse(fs.readFileSync(settings, 'utf8'))).toEqual({ freebuffModel: 'z-ai/glm-5.3-flash', other: 1 });
   });
+
+  it('niveau de réflexion : écrit pour le modèle, affiché, puis réglages restaurés', async () => {
+    const settings = path.join(fbHome, 'settings.json');
+    fs.writeFileSync(settings, JSON.stringify({ freebuffReasoningEfforts: { 'z-ai/glm-5.3-flash': 'low' }, other: 1 }));
+    const t = await run({ task: '@dump-settings', workspace: ws, model: 'deepseek/deepseek-v4-flash', reasoning: 'max' });
+    expect(t.status).toBe('done');
+    const seen = JSON.parse(fs.readFileSync(path.join(fbHome, 'settings-seen.json'), 'utf8'));
+    expect(seen.freebuffReasoningEfforts).toEqual({ 'z-ai/glm-5.3-flash': 'low', 'deepseek/deepseek-v4-flash': 'max' });
+    expect(seen.freebuffCatalogReasoningEfforts).toEqual({ 'deepseek/deepseek-v4-flash': 'max' });
+    expect(t.freebuff?.model).toBe('DeepSeek V4.1 Flash');
+    expect(t.freebuff?.effort).toBe('Max');
+    expect(t.warnings ?? []).toEqual([]);
+    expect(JSON.parse(fs.readFileSync(settings, 'utf8'))).toEqual({ freebuffReasoningEfforts: { 'z-ai/glm-5.3-flash': 'low' }, other: 1 });
+    // Ultra n'existe pas pour DeepSeek V4.1 Flash : Max, avec une explication.
+    const u = await run({ task: '@write u.txt u', workspace: ws, model: 'deepseek/deepseek-v4-flash', reasoning: 'ultra' });
+    expect(u.freebuff?.effort).toBe('Max');
+    expect(events(u.id).some((ev) => ev.type === 'freebuff' && /Ultra n'existe pas pour ce modèle : Max utilisé/.test(String(ev.message)))).toBe(true);
+    // Défaut (auto) : le niveau le plus poussé.
+    const a = await run({ task: '@write a.txt a', workspace: ws, model: 'deepseek/deepseek-v4-flash' });
+    expect(a.reasoning).toBe('auto');
+    expect(a.freebuff?.effort).toBe('Max');
+    // Relance avec un autre niveau.
+    const c = manager.continue(a.id, '@write b.txt b', { reasoning: 'instant' });
+    const cd = await manager.wait(c.id, 60_000);
+    expect(cd.freebuff?.effort).toBe('Instant');
+    expect(() => manager.start({ task: 'x', workspace: ws, reasoning: 'turbo' })).toThrow(/Niveau de réflexion inconnu/);
+  }, 120_000);
+
+  it("niveau de réflexion non appliqué par Freebuff : alerte dans le rapport", async () => {
+    process.env.FAKE_FB_IGNORE_EFFORT = '1';
+    const t = await run({ task: '@write x.txt x', workspace: ws, model: 'deepseek/deepseek-v4-flash', reasoning: 'high' });
+    expect(t.status).toBe('done');
+    expect(t.freebuff?.effort).toBe('Balanced');
+    expect(t.warnings?.some((w) => /affiche « Balanced » au lieu de « High »/.test(w))).toBe(true);
+  }, 60_000);
 
   it('version non validée : refus, sauf autorisation explicite', () => {
     process.env.FAKE_FB_VERSION = '9.9.9';

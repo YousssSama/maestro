@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isReasoningChoice, REASONING_CHOICES, type ReasoningChoice } from './freebuff/reasoning.js';
 
 /** Prix en USD par million de tokens. */
 export interface Pricing {
@@ -47,10 +48,16 @@ export interface FreebuffConfig {
   binArgs: string[];
   /** Modèle Freebuff imposé (id, ex. "deepseek/deepseek-v4-flash") ; absent = celui choisi dans Freebuff. */
   model?: string;
+  /** Niveau de réflexion par défaut : auto (le plus poussé du modèle), instant, balanced, high, max, ultra. */
+  reasoning: ReasoningChoice;
   turnTimeoutSec: number;
   startupTimeoutSec: number;
   /** Durée d'une session Freebuff (fenêtre d'une heure ouverte au premier message). */
   sessionMinutes: number;
+  /**
+   * Plafond local de sessions par jour (0 = aucun). Freebuff applique ses propres limites, qui
+   * dépendent du compte, du forfait et du modèle : maestro s'arrête sur ses écrans de limite.
+   */
   sessionsPerDay: number;
   autoFixAttempts: number;
   /** Versions validées de bout en bout avec maestro ; les autres sont refusées sauf allowUntestedVersion. */
@@ -123,8 +130,9 @@ const DEFAULT_FREEBUFF: Omit<FreebuffConfig, 'home'> = {
   binArgs: [],
   turnTimeoutSec: 900,
   startupTimeoutSec: 90,
+  reasoning: 'auto',
   sessionMinutes: 60,
-  sessionsPerDay: 6,
+  sessionsPerDay: 0,
   autoFixAttempts: 3,
   testedVersions: FREEBUFF_TESTED_VERSIONS,
   allowUntestedVersion: false,
@@ -232,6 +240,10 @@ export function loadConfig(): MaestroConfig {
     model: process.env.MAESTRO_FREEBUFF_MODEL?.trim() || fbFile.model,
     testedVersions: [...new Set([...FREEBUFF_TESTED_VERSIONS, ...(fbFile.testedVersions ?? [])])],
   };
+  freebuff.reasoning = (process.env.MAESTRO_FREEBUFF_REASONING?.trim().toLowerCase() || freebuff.reasoning) as ReasoningChoice;
+  if (!isReasoningChoice(freebuff.reasoning)) {
+    throw new Error(`Niveau de réflexion Freebuff inconnu : "${freebuff.reasoning}" (attendu : ${REASONING_CHOICES.join(', ')})`);
+  }
   freebuff.turnTimeoutSec = envInt('MAESTRO_FREEBUFF_TURN_TIMEOUT') ?? freebuff.turnTimeoutSec;
   freebuff.sessionsPerDay = envInt('MAESTRO_FREEBUFF_SESSIONS_PER_DAY') ?? freebuff.sessionsPerDay;
   freebuff.sessionMinutes = envInt('MAESTRO_FREEBUFF_SESSION_MINUTES') ?? freebuff.sessionMinutes;
@@ -299,6 +311,7 @@ export function configTemplate(): string {
         model: null,
         turnTimeoutSec: DEFAULT_FREEBUFF.turnTimeoutSec,
         sessionMinutes: DEFAULT_FREEBUFF.sessionMinutes,
+        reasoning: DEFAULT_FREEBUFF.reasoning,
         sessionsPerDay: DEFAULT_FREEBUFF.sessionsPerDay,
         autoFixAttempts: DEFAULT_FREEBUFF.autoFixAttempts,
         perimeterScan: true,

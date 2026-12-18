@@ -60,7 +60,7 @@ function readVersion(command: string, args: string[], home: string, source: Free
     /* commande du PATH */
   }
   const key = `${command}|${args.join(' ')}|${stamp}`;
-  const cached = versionCache.get(key);
+  const cached = source === 'manicode' ? versionCache.get(key) : undefined;
   if (cached) return cached;
   let version = '';
   try {

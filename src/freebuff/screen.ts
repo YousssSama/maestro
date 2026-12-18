@@ -26,6 +26,8 @@ export interface ScreenInfo {
   message?: string;
   /** Modèle affiché dans la barre d'état (« DeepSeek V4.1 Flash Fast »). */
   model?: string;
+  /** Niveau de réflexion affiché à côté du modèle (« Balanced », « Max »…). */
+  effort?: string;
 }
 
 const RULES: Array<{ state: ScreenState; re: RegExp }> = [
@@ -54,13 +56,14 @@ export function classifyScreen(text: string): ScreenInfo {
   const lines = text.split('\n');
   for (const rule of RULES) {
     const hit = lines.find((l) => rule.re.test(l));
-    if (hit) return { state: rule.state, message: cleanLine(hit), model: statusModel(lines) };
+    if (hit) return { state: rule.state, message: cleanLine(hit), model: statusModel(lines), effort: statusEffort(lines) };
   }
   const model = statusModel(lines);
-  if (lines.some((l) => /Starting your model session/i.test(l))) return { state: 'starting', model };
-  if (lines.some((l) => /■ Esc\b/.test(l) || /\bthinking\.\.\.|\bworking\.\.\./i.test(l))) return { state: 'busy', model };
-  if (lines.some((l) => PLACEHOLDER.test(l))) return { state: 'idle', model };
-  return { state: 'unknown', model };
+  const effort = statusEffort(lines);
+  if (lines.some((l) => /Starting your model session/i.test(l))) return { state: 'starting', model, effort };
+  if (lines.some((l) => /■ Esc\b/.test(l) || /\bthinking\.\.\.|\bworking\.\.\./i.test(l))) return { state: 'busy', model, effort };
+  if (lines.some((l) => PLACEHOLDER.test(l))) return { state: 'idle', model, effort };
+  return { state: 'unknown', model, effort };
 }
 
 /** La zone de saisie est vide (le texte d'invite est affiché). */
@@ -73,6 +76,16 @@ export function statusModel(lines: string[]): string | undefined {
   for (const l of lines) {
     if (!/\/model to change/.test(l)) continue;
     const m = cleanLine(l).match(/^(?:BYOK · [^·]+ · )?(.+?)\s+•/);
+    if (m) return m[1]!.trim();
+  }
+  return undefined;
+}
+
+/** Niveau de réflexion de la barre d'état : « Modèle • Balanced · dossier · /model to change ». */
+export function statusEffort(lines: string[]): string | undefined {
+  for (const l of lines) {
+    if (!/\/model to change/.test(l)) continue;
+    const m = cleanLine(l).match(/•\s*([^·•]+?)\s*·/);
     if (m) return m[1]!.trim();
   }
   return undefined;

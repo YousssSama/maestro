@@ -1,8 +1,8 @@
 {
   "name": "maestro",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Claude Code (Opus) orchestre un exécutant DeepSeek bon marché via MCP : délégation, vérification automatique, diff/revert et tableau de bord.",
+  "description": "Claude Code (Opus) orchestre un exécutant gratuit (Freebuff, piloté en pseudo-terminal) ou bon marché (DeepSeek) via MCP : délégation, vérification automatique, diff/revert et tableau de bord.",
   "type": "module",
   "bin": {
     "maestro": "dist/cli.js"

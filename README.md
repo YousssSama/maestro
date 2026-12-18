@@ -1,11 +1,16 @@
 # maestro
 
-**Claude Code (Opus) orchestre, un worker DeepSeek bon marché exécute.**
+**Claude Code (Opus) orchestre ; Freebuff, gratuit, exécute. DeepSeek reste disponible, sur demande explicite.**
 
-maestro est un serveur MCP pour Claude Code. Opus découpe le travail et écrit un brief précis par tâche. Un
-worker DeepSeek lit le code, écrit les fichiers et lance le build et les tests dans le dossier du projet.
+maestro est un serveur MCP pour Claude Code. Opus découpe le travail et écrit un brief précis par tâche. Le
+worker exécute dans le dossier du projet : par défaut **Freebuff**, le CLI officiel et gratuit de Codebuff,
+piloté dans un pseudo-terminal ; sur demande, un **worker par API** (DeepSeek, OpenRouter, Ollama…).
 maestro **vérifie lui-même** le résultat avec ta commande de test. En cas d'échec, il renvoie l'erreur au
 worker, qui corrige. Opus ne reçoit qu'un rapport compact, qu'il valide, fait corriger ou annule.
+
+> **Avant d'utiliser le worker Freebuff, lis la section [Risques](#10-risques--conditions-dutilisation-de-freebuff).**
+> Les conditions d'utilisation de Freebuff interdisent l'automatisation de ses produits. maestro le fait
+> quand même, à la demande de son utilisateur, qui en assume le risque pour son compte.
 
 > Le nom : Opus dirige comme un chef d'orchestre, le worker exécute comme les musiciens.
 
@@ -20,23 +25,23 @@ worker, qui corrige. Opus ne reçoit qu'un rapport compact, qu'il valide, fait c
 3. [Installation](#3-installation)
 4. [Brancher sur Claude Code](#4-brancher-sur-claude-code)
 5. [Utilisation](#5-utilisation)
-6. [Configuration](#6-configuration)
-7. [Tableau de bord](#7-tableau-de-bord)
-8. [CLI](#8-cli)
+6. [Les deux workers : matrice de compatibilité](#6-les-deux-workers--matrice-de-compatibilité)
+7. [Configuration](#7-configuration)
+8. [Tableau de bord et CLI](#8-tableau-de-bord-et-cli)
 9. [Sécurité](#9-sécurité)
-10. [Architecture](#10-architecture)
-11. [Pourquoi pas Freebuff ? (étude préalable)](#11-pourquoi-pas-freebuff--étude-préalable)
-12. [Développement](#12-développement)
+10. [Risques : conditions d'utilisation de Freebuff](#10-risques--conditions-dutilisation-de-freebuff)
+11. [Architecture](#11-architecture)
+12. [Développement et tests](#12-développement-et-tests)
 13. [Limites connues](#13-limites-connues)
 
 ---
 
 ## 1. Pourquoi
 
-| | **Opus (Claude Code)** | **Worker (DeepSeek)** |
+| | **Opus (Claude Code)** | **Worker** |
 |---|---|---|
-| Fort en | plan, découpage, relecture critique, décisions | exécution guidée, génération de code en volume, itérations build/test |
-| Coût | tokens chers | ~0,15 $ / million de tokens d'entrée (`deepseek-flash`, heures creuses), voire 0 $ en local |
+| Fort en | plan, découpage, relecture critique, décisions | exécution guidée, code en volume, itérations build/test |
+| Coût | tokens chers | **0 $** avec Freebuff ; ~0,15 $ / M tokens d'entrée avec DeepSeek (heures creuses) |
 | Rôle | **orchestrateur** : décide, délègue, vérifie | **exécutant** : fait ce que dit le brief |
 
 Un token Opus dépensé à *planifier et juger* est rentable. Un token Opus dépensé à *taper du code répétitif*
@@ -49,37 +54,33 @@ mais subtile : dans ce cas, Opus la fait lui-même. Le skill fourni encode cette
 ## 2. Ce que fait maestro
 
 - **7 outils MCP** pour Opus : `delegate`, `task_wait`, `task_continue`, `task_diff`, `task_revert`,
-  `task_cancel`, `task_list`.
-- **Un agent worker complet**, avec les outils `list_dir`, `find_files`, `search`, `read_file`,
-  `write_file`, `edit_file`, `delete_file`, `run_command` et `finish`. Tous sont confinés au dossier de
-  travail.
-- **Vérification serveur** : maestro exécute la commande `verify` (code 0 = succès) au lieu de croire le
-  worker sur parole. En cas d'échec, la sortie est renvoyée au worker jusqu'à `auto_fix_attempts` fois
-  (2 par défaut), sans consommer de tokens Opus.
-- **Journal, diff et revert sans git** : l'état d'origine de chaque fichier touché est sauvegardé.
-  `task_diff` montre exactement ce que la tâche a changé, et `task_revert` restaure tout. Un fichier
-  retouché depuis n'est pas écrasé sans `force`.
-- **Détection des effets de bord** : dans un dépôt git, les fichiers modifiés par des commandes
-  (`npm install`, générateurs…) sont listés dans le rapport.
-- **Continuation** : `task_continue` relance le même worker, qui garde tout son contexte. C'est bien moins
-  cher que de recommencer.
-- **Concurrence maîtrisée** : les tâches `code` d'un même dossier passent l'une après l'autre, même entre
-  plusieurs sessions Claude (verrou inter-processus). Les tâches `readonly` tournent en parallèle.
-- **Robustesse** : relances avec backoff sur 429/5xx, budget d'étapes et de temps, détection de boucles,
-  compaction du contexte, reprise propre après un crash (tâche marquée « interrompue »), annulation qui
-  tue l'arbre de processus.
-- **Coûts** : tokens d'entrée, de cache et de sortie, plus le coût estimé par tâche. La règle des heures
-  creuses DeepSeek (-50 %) est appliquée.
-- **Tableau de bord web** local, mis à jour en direct.
-- **Fournisseur au choix** : DeepSeek, OpenRouter (modèles `:free`), Ollama, LM Studio ou toute API
-  compatible OpenAI.
-- **Fonctionne sous Windows, macOS et Linux.** Sous Windows, les commandes passent par Git Bash s'il est
-  installé, sinon par PowerShell.
+  `task_cancel`, `task_list`. Le paramètre `provider` choisit le worker (`freebuff` par défaut).
+- **Worker Freebuff** : le binaire officiel, non modifié, lancé dans un pseudo-terminal (ConPTY sous
+  Windows). maestro colle le message, suit le tour **par le journal de Freebuff** (aucune minuterie fixe,
+  aucune lecture d'écran pour le texte), lit la réponse dans la conversation enregistrée sur disque, et
+  reprend la même conversation avec `--continue` pour les corrections.
+- **Worker API** : un agent complet avec outils confinés au dossier (`read_file`, `edit_file`,
+  `run_command`…), pour DeepSeek, OpenRouter, Ollama, LM Studio ou toute API compatible OpenAI.
+- **Vérification serveur** : maestro exécute la commande `verify` (code 0 = succès) après chaque tour.
+  En cas d'échec, la sortie est renvoyée au worker jusqu'à `auto_fix_attempts` fois (3 avec Freebuff,
+  2 avec l'API), sans consommer de tokens Opus.
+- **Instantanés, diff et revert sans git** : avant chaque tour, l'état d'origine des fichiers est
+  sauvegardé. `task_diff` montre exactement ce que la tâche a changé et `task_revert` restaure tout.
+- **Option `worktree`** : la tâche travaille dans un worktree git jetable ; ton dossier reste intact.
+- **Alertes de sécurité** : écritures hors du dossier, commandes normalement interdites exécutées par
+  Freebuff, lecture seule non respectée, fichiers non annulables.
+- **Niveau de réflexion au choix** par tâche (`reasoning` : Instant, Balanced, High, Max, Ultra, ou
+  `auto` = le plus poussé que le modèle accepte), comme le sélecteur de Freebuff.
+- **Garde-fous Freebuff** : un seul pseudo-terminal à la fois sur la machine, sessions d'une heure
+  suivies avec coupure à la frontière, arrêt net sur tout écran qui demande un humain (connexion, reprise d'une autre
+  session, quota, dépense), délai par tour, arrêt de tout l'arbre de processus, aucun orphelin.
+- **Tableau de bord web** local : activité en direct, **écran Freebuff retransmis** (publicités comprises),
+  décompte de session, diff, alertes.
+- **Fonctionne sous Windows, macOS et Linux** (Freebuff validé sous Windows 11, version 0.2.39).
 
 ## 3. Installation
 
-Prérequis : **Node.js ≥ 20** et une clé API DeepSeek ([platform.deepseek.com](https://platform.deepseek.com)),
-ou un autre fournisseur (voir §6).
+Prérequis : **Node.js ≥ 20**.
 
 ```powershell
 cd C:\Cours\GIT_PERSO\maestro
@@ -87,23 +88,31 @@ npm install
 npm run build
 ```
 
-Définis ta clé (une fois, pour ton utilisateur Windows), puis **ouvre un nouveau terminal** :
+**Worker Freebuff (par défaut)** — installe le CLI officiel puis **connecte-toi toi-même** (maestro ne
+franchit jamais l'écran de connexion) :
+
+```powershell
+npm install -g freebuff
+```
+
+```powershell
+freebuff login
+```
+
+**Worker API (optionnel, sur demande explicite)** — clé DeepSeek ([platform.deepseek.com](https://platform.deepseek.com)),
+puis **ouvre un nouveau terminal** :
 
 ```powershell
 setx DEEPSEEK_API_KEY "sk-..."
 ```
 
-Vérifie que tout répond, y compris l'appel d'outils du modèle :
+Vérifie l'ensemble (binaire, version validée, connexion, pseudo-terminal, sessions du jour, worker API) :
 
 ```powershell
 node dist/cli.js doctor
 ```
 
-Optionnel : rendre la commande `maestro` disponible partout.
-
-```powershell
-npm link
-```
+Optionnel : rendre la commande `maestro` disponible partout avec `npm link`.
 
 ## 4. Brancher sur Claude Code
 
@@ -113,30 +122,24 @@ npm link
 claude mcp add maestro --scope user -- node C:/Cours/GIT_PERSO/maestro/dist/cli.js mcp
 ```
 
-Ou bien, pour un seul projet, ajoute à la racine de ce projet un fichier `.mcp.json` :
+Ou bien, pour un seul projet, un fichier `.mcp.json` à la racine :
 
 ```json
 {
   "mcpServers": {
-    "maestro": {
-      "command": "node",
-      "args": ["C:/Cours/GIT_PERSO/maestro/dist/cli.js", "mcp"]
-    }
+    "maestro": { "command": "node", "args": ["C:/Cours/GIT_PERSO/maestro/dist/cli.js", "mcp"] }
   }
 }
 ```
 
-La clé est lue depuis `DEEPSEEK_API_KEY`. Tu peux aussi la passer avec `claude mcp add … -e DEEPSEEK_API_KEY=sk-…`,
-mais elle est alors stockée dans la configuration de Claude Code.
-
-**2. Installer le skill** qui apprend à Opus *quand* déléguer, *comment* écrire un brief et *comment*
-relire sans gaspiller :
+**2. Installer le skill**, qui apprend à Opus *quand* déléguer, *comment* écrire un brief, *comment* relire
+sans gaspiller, et les limites réelles de chaque worker :
 
 ```powershell
 node dist/cli.js install-skill
 ```
 
-Le skill est copié dans `~/.claude/skills/maestro/`. Redémarre ensuite la session Claude Code.
+Redémarre ensuite la session Claude Code.
 
 ## 5. Utilisation
 
@@ -155,22 +158,30 @@ delegate(
 )
 ```
 
-et reçoit un rapport de ce type :
+et reçoit un rapport de ce type (tâche réelle, binaire Freebuff 0.2.39) :
 
 ```text
-[maestro] 20261218-112540-7d31 — TERMINÉE ✓ · 6 étapes · 2s · 31.1k tokens · ≈$0.0030 · deepseek-flash
-Titre : Ajouter sub() + tests
+[maestro] 20261218-155308-98ea — TERMINÉE ✓ · freebuff DeepSeek V4.1 Flash Fast · 1 tour(s) · latence moy. 12s (max 12s) · 2 étapes · 16s · $0
+Titre : Crée hello.c : un programme C qui affiche exactement "Hello, world!" suivi d'un saut de…
+Dossier : C:\projets\hello
 
-Résumé du worker :
-- math.js : ajout de `sub(a, b)` exportée à côté de `add`.
-- test/math.test.js : tests de add et sub.
-- Vérification : `node test/math.test.js` OK (après correction de l'ordre des opérandes).
+Réponse de Freebuff :
+J'ai créé `hello.c`, qui affiche `Hello, world!` suivi d'un saut de ligne. Aucun autre fichier source n'a été créé.
 
-Fichiers modifiés (2, +10 −1) :
-  M math.js (+5 −1)
-  A test/math.test.js (+5 −0)
+- **Créé :** `hello.c`
+- **Compilé :** `hello` (exécutable)
+- **Exécuté :** sortie `Hello, world!`
+- **Vérifié :** la commande d'acceptation `gcc hello.c -o hello && ./hello | grep -qx "Hello, world!"` a renvoyé le code de sortie 0.
 
-Vérification : `node test/math.test.js` → OK · tentative 2/3 · 94ms
+Rien n'est laissé de côté.
+
+Fichiers modifiés (2, +6 −0) :
+  A hello.c (+6 −0)
+  A hello.exe (binaire)
+
+Vérification : `gcc hello.c -o hello && ./hello | grep -qx "Hello, world!"` → OK · tentative 1/4 · 322ms
+
+Suite possible : task_diff (relecture, éventuellement fichier par fichier) · task_continue (reprend la conversation Freebuff, --continue) · task_revert (tout annuler)
 ```
 
 Ensuite, Opus décide de la suite :
@@ -178,193 +189,308 @@ Ensuite, Opus décide de la suite :
 | Outil | Rôle |
 |---|---|
 | `task_diff` | relire le diff, éventuellement d'un seul fichier (`path`) pour économiser des tokens |
-| `task_continue` | renvoyer des corrections précises au même worker |
-| `task_revert` | tout annuler |
+| `task_continue` | renvoyer des corrections précises au même worker (Freebuff : même conversation, `--continue`) |
+| `task_revert` | tout annuler (worktree : le supprimer) |
 | `task_wait` | attendre une tâche lancée en arrière-plan (`wait_seconds: 0`) |
-| `task_cancel` | arrêter une tâche en cours |
-| `task_list` | historique, coût cumulé, URL du tableau de bord |
+| `task_cancel` | arrêter une tâche en cours (Freebuff : Échap, puis arrêt propre) |
+| `task_list` | historique, décompte des sessions Freebuff, URL du tableau de bord |
 
-**Modes :**
-- `code` (par défaut) : le worker lit, écrit et exécute. Le livrable est le diff.
-- `readonly` : il explore et lit seulement. Le livrable est son résumé, avec des références `fichier:ligne`.
-  Pratique pour cartographier un code inconnu sans charger Opus.
+Paramètres utiles de `delegate` : `provider` (`freebuff` · `deepseek` · `openrouter` · `ollama` · `lmstudio`
+· `custom`), `worktree: true`, `turn_timeout_seconds`, `model` (Freebuff : `fournisseur/modèle`, voir
+`maestro freebuff models`), `mode: "readonly"`.
 
-## 6. Configuration
+## 6. Les deux workers : matrice de compatibilité
+
+| | **Freebuff (CLI, pseudo-terminal)** | **Worker API (DeepSeek…)** |
+|---|---|---|
+| Coût | 0 $ | quelques centièmes de centime par tâche |
+| Prérequis | `npm i -g freebuff` + `freebuff login` (par toi) | clé API |
+| Parallélisme | **une tâche à la fois** sur la machine (file globale) | plusieurs ; `code` sérialisées par dossier |
+| Latence | **8 à 12 s** mesurés sur des tâches simples, jusqu'à 60 s annoncés pour des tâches lourdes, par tour + ~2 s de démarrage | quelques secondes par étape |
+| Quota | sessions d'**1 h** ; nombre par jour **fixé par Freebuff** (compte, forfait, modèle) ; coupure à la frontière (`interrupted`) | limites du fournisseur |
+| Niveau de réflexion | `reasoning` : instant · balanced · high · max · ultra · auto (défaut : le plus poussé du modèle) | `MAESTRO_REASONING_EFFORT` |
+| Modèles | ceux de Freebuff (`maestro freebuff models`) ; non premium : `deepseek/deepseek-v4-flash`, `z-ai/glm-5.3-flash` | tout modèle avec appels d'outils |
+| Outils du worker | ceux de Freebuff (écriture, commandes, recherche, sous-agents) | outils maestro, confinés au dossier |
+| Confinement | **constaté après coup** : instantané avant chaque tour, alertes hors dossier | **appliqué avant** : chemins refusés |
+| Commandes interdites | **détectées** dans la conversation et signalées | **bloquées** avant exécution |
+| Vérification + auto-correction | oui, dans la même conversation | oui, dans le même contexte |
+| Diff / revert | oui (instantanés) | oui (journal des écritures) |
+| `task_continue` | `freebuff --continue <conversation>` | historique conservé |
+| Annulation | Échap, puis `/exit`, puis arrêt de l'arbre | immédiate |
+| Coût affiché | crédits Freebuff (0 en gratuit) | tokens, cache, $ |
+| Écrans bloquants | connexion, reprise d'une autre session, quota, dépense : **arrêt sans toucher** | — |
+
+Versions de Freebuff validées de bout en bout : **0.2.39**. Une autre version est refusée (le format du
+journal ou de l'écran peut changer) ; `MAESTRO_FREEBUFF_ALLOW_UNTESTED=1` force l'essai.
+
+### Niveau de réflexion
+
+Chaque modèle Freebuff accepte certains niveaux de réflexion (`Tab reasoning` dans le menu `/model`,
+sélecteur de Freebuff Desktop). Opus le choisit par tâche avec `reasoning` (ou `--reasoning` en CLI) ;
+défaut : `auto`, le plus poussé que le modèle accepte.
+
+| Modèle (0.2.39) | Niveaux | `auto` |
+|---|---|---|
+| DeepSeek V4.1 Flash · Flash Fast · V4 Pro | Instant · Balanced · High · Max | Max |
+| GLM 5.3 Flash | Low · High | High |
+
+**Ultra n'existe pas sur les modèles DeepSeek** : demander `ultra` y donne Max (le rapport le dit). Plus
+le niveau est haut, plus un tour est long ; dans le code de Freebuff 0.2.39, le prix d'une heure est fixé
+par modèle (aucun lien relevé avec le niveau). maestro écrit le niveau dans `settings.json` (`freebuffReasoningEfforts` et
+`freebuffCatalogReasoningEfforts`), vérifie dans la barre d'état que Freebuff l'affiche, alerte sinon, et
+restaure les valeurs d'origine à la fin de la tâche.
+
+### Quotas de Freebuff
+
+Freebuff compte en **sessions d'une heure** : la première demande ouvre une heure, qu'une relance de la CLI
+reprend (« resuming the hour a previous CLI left behind »), avec un compte à rebours dans les 5 dernières
+minutes. Le **nombre d'heures par jour n'est pas fixe** : il dépend du compte, du forfait et du modèle
+(dans le binaire 0.2.39 : prix par heure selon le modèle, solde quotidien remis à zéro chaque jour,
+forfaits payants Starter 3 · Plus 7 · Pro 11 sessions par jour, accès gratuit limité à une session à la
+fois entre CLI et Desktop, heures gagnées par parrainage). maestro ne peut pas lire ton solde sans
+utiliser ton jeton, ce qu'il refuse de faire : il suit ses propres sessions, coupe à la frontière d'une
+heure, et **s'arrête sur les écrans de limite de Freebuff**, qui font foi. Un plafond local
+(`freebuff.sessionsPerDay`) reste possible pour se rationner.
+
+**Ce que maestro lit chez Freebuff** (`~/.config/manicode`) : `freebuff-metadata.json` (version),
+l'existence de `credentials.json` (le jeton n'est jamais lu), `projects/<dossier>/chats/<id>/log.jsonl`
+(déroulement des tours) et `chat-messages.json` (réponse, outils utilisés). **Ce qu'il écrit** : dans `settings.json`,
+le niveau de réflexion et, si tu imposes un modèle, `freebuffModel` ; tout est restauré à la fin de la
+tâche (même après un arrêt brutal).
+
+## 7. Configuration
 
 Par ordre de priorité : variables d'environnement, puis `~/.maestro/config.json` (à créer avec
 `maestro init`), puis les valeurs par défaut.
 
 | Variable | Rôle | Défaut |
 |---|---|---|
-| `MAESTRO_PROVIDER` | `deepseek` · `openrouter` · `ollama` · `lmstudio` · `custom` | `deepseek` |
-| `MAESTRO_MODEL` | modèle du worker | `deepseek-flash` |
-| `MAESTRO_BASE_URL` | URL d'une API compatible OpenAI | selon le fournisseur |
+| `MAESTRO_DEFAULT_PROVIDER` | worker de `delegate` sans `provider` | `freebuff` |
+| `MAESTRO_FREEBUFF_MODEL` | modèle Freebuff imposé (`fournisseur/modèle`) | celui choisi dans Freebuff |
+| `MAESTRO_FREEBUFF_TURN_TIMEOUT` | délai max d'un tour (s) | 900 |
+| `MAESTRO_FREEBUFF_REASONING` | niveau de réflexion par défaut : `auto` · `instant` · `balanced` · `high` · `max` · `ultra` | `auto` |
+| `MAESTRO_FREEBUFF_SESSIONS_PER_DAY` / `_SESSION_MINUTES` | plafond **local** optionnel de sessions par jour (0 = aucun, Freebuff fait foi) / durée d'une session | 0 / 60 |
+| `MAESTRO_FREEBUFF_ALLOW_UNTESTED` | accepter une version non validée | non |
+| `MAESTRO_FREEBUFF_PERIMETER_SCAN` | balayage des écritures hors dossier | oui |
+| `MAESTRO_FREEBUFF_HOME` / `_BIN` | dossier et binaire Freebuff | `~/.config/manicode` |
+| `MAESTRO_PROVIDER` | fournisseur du worker API : `deepseek` · `openrouter` · `ollama` · `lmstudio` · `custom` | `deepseek` |
+| `MAESTRO_MODEL` · `MAESTRO_BASE_URL` | modèle et URL du worker API | selon le fournisseur |
 | `DEEPSEEK_API_KEY` / `OPENROUTER_API_KEY` / `MAESTRO_API_KEY` | clé API | — |
-| `MAESTRO_THINKING` | `enabled` / `disabled` (mode réflexion DeepSeek) | défaut du fournisseur |
-| `MAESTRO_REASONING_EFFORT` | `low` / `high` / `max` | défaut du fournisseur |
-| `MAESTRO_MAX_STEPS` | budget d'étapes par tâche | 60 |
-| `MAESTRO_TASK_TIMEOUT` | durée max d'une passe (s) | 1800 |
-| `MAESTRO_AUTOFIX` | relances automatiques si `verify` échoue | 2 |
-| `MAESTRO_MAX_CONCURRENT` | tâches simultanées par processus | 3 |
+| `MAESTRO_MAX_STEPS` · `MAESTRO_TASK_TIMEOUT` · `MAESTRO_AUTOFIX` | budgets du worker API | 60 · 1800 s · 2 |
 | `MAESTRO_DASHBOARD` / `MAESTRO_DASHBOARD_PORT` | tableau de bord intégré au serveur MCP | activé / 4317 |
-| `MAESTRO_SHELL` | shell des commandes du worker | Git Bash sous Windows, sinon bash |
-| `MAESTRO_HOME` | dossier des tâches et de la configuration | `~/.maestro` |
-| `MAESTRO_WORKSPACE` | dossier de travail par défaut | dossier courant du serveur |
+| `MAESTRO_HOME` · `MAESTRO_WORKSPACE` | dossier de maestro · dossier de travail par défaut | `~/.maestro` · dossier courant |
 
 **Exemple de `~/.maestro/config.json` :**
 
 ```json
 {
+  "defaultProvider": "freebuff",
+  "freebuff": { "model": "deepseek/deepseek-v4-flash", "turnTimeoutSec": 600, "autoFixAttempts": 3 },
   "provider": "deepseek",
   "model": "deepseek-flash",
-  "extraBody": { "reasoning_effort": "high" },
-  "limits": { "maxSteps": 80, "autoFixAttempts": 3 },
   "dashboard": { "enabled": true, "port": 4317 },
   "blockedCommands": ["\\bterraform\\s+apply\\b"]
 }
 ```
 
-**Fournisseurs :**
+**Revenir entièrement à DeepSeek** : `"defaultProvider": "deepseek"` (ou `MAESTRO_DEFAULT_PROVIDER=deepseek`).
+Aucune bascule automatique n'existe : si Freebuff est bloqué, la tâche s'arrête et le rapport le dit.
+
+**Fournisseurs du worker API :**
 
 | Fournisseur | Coût | Notes |
 |---|---|---|
-| `deepseek` | `deepseek-flash` : 0,30 $ / 1,20 $ par M tokens (entrée / sortie), **moitié prix hors pointe**, cache à 0,006 $ | Recommandé. Pour plus de qualité : `deepseek-v4-pro` |
-| `openrouter` | modèles `:free` gratuits (≈ 50 requêtes/jour, 1 000 avec 10 $ de crédit) | Défaut : `z-ai/glm-5.3:free`. Seuls les modèles qui gèrent les appels d'outils conviennent (en décembre 2026, aucun DeepSeek gratuit n'en fait partie) |
-| `ollama` / `lmstudio` | gratuit, en local | Il faut un modèle qui gère bien les appels d'outils (ex. `qwen3-coder`) |
+| `deepseek` | `deepseek-flash` : 0,30 $ / 1,20 $ par M tokens (entrée / sortie), **moitié prix hors pointe** | Plus de qualité : `deepseek-v4-pro` |
+| `openrouter` | modèles `:free` (≈ 50 requêtes/jour) | Défaut : `z-ai/glm-5.3:free` (appels d'outils requis) |
+| `ollama` / `lmstudio` | gratuit, en local | Modèle avec appels d'outils (ex. `qwen3-coder`) |
 | `custom` | — | Toute API `/chat/completions` compatible OpenAI |
 
-Les tarifs DeepSeek datent de décembre 2026 (pointe : 01–04 h et 06–10 h UTC en semaine). Tu peux les
-surcharger via `"pricing": { "<modèle>": { "inputMiss": …, "inputHit": …, "output": … } }`.
+## 8. Tableau de bord et CLI
 
-## 7. Tableau de bord
+Le serveur MCP démarre le tableau de bord sur **http://127.0.0.1:4317** (ou `node dist/cli.js dashboard`) :
 
-Le serveur MCP le démarre automatiquement sur **http://127.0.0.1:4317**. Tu peux aussi le lancer à part :
+- liste des tâches de toutes les sessions, filtres, recherche ;
+- par tâche : activité en direct (tours, étapes, outils, vérifications, alertes), **onglet « Écran
+  Freebuff »** (l'écran du pseudo-terminal, publicités comprises, rafraîchi chaque seconde), rapport,
+  diff coloré, brief ;
+- en-tête : état de Freebuff (version, connexion, occupé ou libre), **décompte de la session en cours** et
+  sessions restantes aujourd'hui ;
+- bouton d'annulation, valable aussi pour une tâche lancée par un autre processus.
 
-```powershell
-node dist/cli.js dashboard
-```
-
-- Liste des tâches de toutes les sessions et de tous les projets, avec filtres et recherche.
-- Par tâche : activité en direct (chaque appel d'outil, ses résultats, les vérifications), rapport,
-  diff coloré, brief, étapes, tokens, taux de cache et coût.
-- Bouton d'annulation, qui marche aussi pour une tâche lancée par un autre processus.
-- Liens directs : `http://127.0.0.1:4317/#<id>/diff`.
+C'est la **surface de supervision** : en cas de doute sur ce que fait Freebuff, annule la tâche.
 
 ![Diff d'une tâche](docs/dashboard-diff.png)
 
-## 8. CLI
-
-maestro s'utilise aussi sans Claude, par exemple pour tester un brief :
-
 ```text
-maestro run "<brief>" [-w dossier] [--verify "npm test"] [--readonly] [--model id] [--context a.ts,b.ts]
-maestro tasks                     liste
-maestro show <id>                 rapport (id complet ou 4 derniers caractères)
-maestro diff <id> [chemin]        diff coloré
-maestro continue <id> "<msg>"     relance avec consignes
-maestro revert <id> [--force]     annulation
-maestro cancel <id>
+maestro run "<brief>" [-w dossier] [--verify "npm test"] [--provider freebuff|deepseek|…] [--worktree]
+                      [--turn-timeout 600] [--readonly] [--model id] [--context a.ts,b.ts]
+maestro freebuff status          version, connexion, file d'attente, sessions du jour
+maestro freebuff models          modèles proposés (menu /model ouvert puis refermé, sans sélection)
+maestro tasks | show <id> | diff <id> [chemin] | continue <id> "<msg>" | revert <id> [--force] | cancel <id>
 maestro doctor | init | install-skill | dashboard | mcp
 ```
 
 ## 9. Sécurité
 
-Le worker tourne **avec tes droits**, dans le dossier de travail. maestro applique plusieurs garde-fous,
-mais **ce n'est pas un bac à sable système** : pour du code non fiable, utilise un conteneur ou une VM.
+Les workers tournent **avec tes droits**. maestro applique des garde-fous, mais **ce n'est pas un bac à
+sable système** : pour du code non fiable, utilise un conteneur, une VM ou au minimum `worktree: true`.
 
-- **Chemins** : tout chemin hors du dossier est refusé, y compris via des liens symboliques. `.git` est en
-  lecture seule.
-- **Secrets** : `.env*` (sauf `.example`), clés `*.pem` et `*.key`, `id_rsa`, `.npmrc`, `credentials.json`…
-  sont illisibles par le worker et exclus des recherches. Les clés API (DeepSeek, OpenAI, GitHub, npm, AWS…)
-  sont retirées de l'environnement des commandes.
-- **Commandes bloquées** : `git commit`/`push`/`reset --hard`/`clean -f`, publications de paquets, `sudo`,
-  `rm -rf` hors du projet, `curl … | sh`, arrêt de la machine, formatage de disque. Tu peux ajouter tes
-  propres motifs avec `blockedCommands`.
-- **Commandes non interactives** : pas de stdin, `CI=1`, délai max avec arrêt de tout l'arbre de processus.
-- **Tableau de bord** : écoute sur `127.0.0.1` seulement, contrôle de l'en-tête Host (anti DNS-rebinding),
-  CSP stricte, et un en-tête personnalisé exigé pour les actions.
-- **Données** : le code que lit le worker est envoyé à ton fournisseur. DeepSeek est hébergé en Chine :
-  pour du code confidentiel, préfère un modèle local (Ollama).
+**Worker Freebuff.** Freebuff exécute ses propres outils : maestro ne peut pas filtrer ses écritures ni ses
+commandes *avant* qu'elles aient lieu. Il compense ainsi :
 
-## 10. Architecture
+- **instantané du dossier avant chaque tour**, diff après, revert inchangé ; les fichiers trop gros ou
+  ignorés (`node_modules`…) sont listés comme non annulables ;
+- **écritures hors du dossier** : chemins des outils d'écriture de Freebuff (certain) et balayage borné
+  des dates de modification autour du dossier et dans ton dossier personnel (indice, à vérifier) ;
+- **commandes** lancées par Freebuff confrontées à la politique de maestro (`git push`, `rm -rf` hors
+  projet, `curl | sh`…) et signalées ;
+- **secrets** : contenu des `.env` et clés jamais affiché dans les diffs ni les rapports, secrets connus
+  (clés `sk-…`, jetons GitHub, AWS…) masqués dans toutes les réponses ; les clés d'API des autres outils
+  sont retirées de l'environnement de Freebuff ;
+- **`worktree: true`** : tâche isolée dans un worktree git jetable ;
+- le brief transmis à Freebuff rappelle les règles (rester dans le dossier, pas de commit/push, ne pas
+  toucher aux secrets).
+
+**Worker API.** Chemins hors du dossier refusés (liens symboliques compris), `.git` en lecture seule,
+secrets illisibles, commandes interdites bloquées avant exécution, commandes non interactives avec délai.
+
+**Tableau de bord.** Écoute sur `127.0.0.1` seulement, contrôle de l'en-tête Host (anti DNS-rebinding),
+CSP stricte, en-tête personnalisé exigé pour les actions.
+
+**Données.** Le code lu par le worker part chez son fournisseur. Freebuff indique que certains modèles
+gratuits peuvent utiliser les données pour l'entraînement (« May use data for AI training » dans son menu
+`/model`) ; DeepSeek est hébergé en Chine. Pour du code confidentiel, préfère un modèle local (Ollama).
+
+## 10. Risques : conditions d'utilisation de Freebuff
+
+Ce qui suit est à lire **avant** d'utiliser le worker Freebuff. Les conditions d'utilisation de Freebuff
+(version du 25 novembre 2026, en vigueur le 26 décembre 2026,
+[freebuff.com/terms-of-service](https://freebuff.com/terms-of-service)) contiennent trois clauses qui
+visent exactement ce que fait ce worker :
+
+1. l'interdiction d'utiliser un bot, un script, une macro, un navigateur sans interface, un **agent
+   autonome** ou une automatisation similaire pour faire fonctionner leurs produits ;
+2. l'interdiction d'accéder à l'inférence gratuite autrement que par l'usage normal d'un produit
+   officiel ;
+3. l'exigence qu'**un humain lance chaque session et reste activement présent pendant qu'elle tourne**.
+   Seule l'automatisation effectuée par leurs propres produits après qu'un humain a lancé une session est
+   permise.
+
+La sanction prévue va jusqu'à la **suspension définitive de tous les comptes associés**, et la politique
+de confidentialité mentionne une détection des bots pouvant mener à une vérification, des limitations ou
+une suspension.
+
+**Position de l'auteur de ce code (Claude, qui l'a écrit).** Faire taper des messages dans Freebuff par
+maestro, lui-même appelé par un agent, et relancer des tours de correction sans personne au clavier,
+correspond selon moi à l'« agent autonome » et à l'absence de présence humaine active que ces clauses
+interdisent. Des publicités affichées dans un pseudo-terminal que personne ne regarde ne rendent pas au
+service ce que son modèle gratuit suppose. Je l'ai signalé, puis j'ai construit le worker parce que
+l'utilisateur a pris la décision en connaissance de cause : le risque porte sur **son** compte, les quotas
+sont respectés, et ses arguments (binaire officiel, humain à l'origine de chaque tâche, supervision par le
+tableau de bord) réduisent le risque sans lever l'interdiction.
+
+**Ce que maestro fait pour rester du bon côté de tout le reste :**
+
+- binaire officiel, **non modifié, non recompilé**, lancé tel quel ; **aucun en-tête forgé**, aucun appel
+  direct à l'API de Freebuff, aucune réutilisation du jeton ;
+- **aucun mécanisme d'imitation humaine** (ni délais aléatoires, ni faux profil de terminal) et **aucun
+  contournement de détection** ;
+- **arrêt net, sans une seule touche**, sur tout écran qui demande une décision humaine : connexion,
+  vérification, reprise d'une session ouverte ailleurs (« Take over »), quota d'heures, confirmation de
+  dépense, avertissement ;
+- quotas respectés : une seule session à la fois, sessions d'une heure avec coupure à la frontière, arrêt
+  sur les écrans de limite de Freebuff (« Session limit reached », « Not enough hours ») ;
+- publicités rendues dans le pseudo-terminal et **retransmises** au tableau de bord ;
+- chaque tâche part d'une demande humaine dans une session Claude.
+
+**Réversible en une ligne** : `MAESTRO_DEFAULT_PROVIDER=deepseek` (ou `"defaultProvider": "deepseek"`)
+fait de DeepSeek le worker par défaut ; Freebuff ne sert plus qu'aux tâches qui le demandent
+explicitement. Pour un usage sans surveillance, c'est ce que je recommande.
+
+## 11. Architecture
 
 ```text
  Toi ─► Claude Code (Opus) ──MCP stdio──► maestro (Node/TypeScript)
                                             │
-            ┌───────────────────────────────┼─────────────────────────────────┐
-            │ TaskManager                   │                                 │
-            │  file d'attente, verrou par dossier, annulation, reprise         │
-            │       │                                                          │
-            │       ▼                                                          │
-            │  Worker (boucle agentique) ◄──► API compatible OpenAI (DeepSeek…) │
-            │       │ outils confinés                                          │
-            │       ▼                                                          │
-            │  Workspace + Journal (snapshots → diff/revert) + Shell           │
-            │       │                                                          │
-            │       ▼                                                          │
-            │  Vérification (`verify`) ──échec──► retour au worker (auto-fix)  │
-            └───────────────────────────────┬─────────────────────────────────┘
+   ┌────────────────────────────────────────┼───────────────────────────────────────────┐
+   │ TaskManager : files (globale Freebuff, par dossier), annulation, reprise, verrous    │
+   │        │                                           │                                 │
+   │        ▼ provider = freebuff                        ▼ provider = deepseek…           │
+   │  FreebuffSession (pseudo-terminal)            Worker agentique ◄──► API OpenAI-compat │
+   │   ├ écran virtuel (xterm headless)             │ outils confinés                      │
+   │   ├ log.jsonl → début / étapes / fin de tour   ▼                                      │
+   │   └ chat-messages.json → réponse, outils     Journal des écritures                    │
+   │        │                                                                              │
+   │        ▼ instantané avant / après chaque tour, alertes hors périmètre                 │
+   │  Vérification (`verify`) ──échec──► retour au worker (même conversation)              │
+   └────────────────────────────────────────┬───────────────────────────────────────────┘
                                             ▼
-                        ~/.maestro/tasks/<id>/ (task.json, messages, events, journal)
+                 ~/.maestro/tasks/<id>/ (task.json, events, journal, screen.txt, changes.patch)
                                             ▲
-                         Tableau de bord http://127.0.0.1:4317 (lecture en direct)
+                       Tableau de bord http://127.0.0.1:4317 (lecture en direct)
 ```
 
 | Fichier | Rôle |
 |---|---|
-| `src/mcp.ts` | serveur MCP : les 7 outils, les notifications de progression |
-| `src/tasks.ts` | cycle de vie des tâches, vérification et auto-fix, verrous, détection git |
-| `src/agent.ts` | boucle du worker, détection de boucles, compaction, réparation d'historique |
-| `src/tools.ts` | outils du worker (lecture, recherche, édition, commandes) |
-| `src/provider.ts` | client chat compatible OpenAI, relances, coûts, `reasoning_content` DeepSeek |
-| `src/journal.ts` | snapshots, diff, revert, détection des retouches |
-| `src/workspace.ts` · `src/policy.ts` · `src/shell.ts` | confinement, politique de commandes, exécution |
-| `src/store.ts` · `src/report.ts` | persistance, rapports compacts |
-| `src/dashboard.ts` · `assets/dashboard.html` | tableau de bord |
-| `skills/maestro/SKILL.md` | règles de délégation et de relecture pour Opus |
+| `src/freebuff/resolve.ts` | localisation du binaire officiel, version, refus d'une version non validée |
+| `src/freebuff/auth.ts` | présence de la connexion (sans lire le jeton) |
+| `src/freebuff/pty.ts` | pseudo-terminal (`node-pty`, repli `@homebridge/node-pty-prebuilt-multiarch`), écran virtuel, arrêt d'arbre |
+| `src/freebuff/screen.ts` | états de l'écran : prêt, occupé, écrans bloquants, menu `/model` |
+| `src/freebuff/turn.ts` | lecture incrémentale de `log.jsonl`, machine à états d'un tour |
+| `src/freebuff/transcript.ts` | lecture de `chat-messages.json` : réponse, outils, commandes |
+| `src/freebuff/session.ts` | session : démarrage, collage du message, suivi, interruption, `--continue`, sortie |
+| `src/freebuff/model.ts` | `freebuffModel` : écriture puis restauration exacte (marqueur anti-crash) |
+| `src/freebuff/reasoning.ts` | niveaux de réflexion : libellés, choix selon le modèle, vérification à l'écran |
+| `src/freebuff/ledger.ts` · `lock.ts` | sessions d'une heure (plafond local optionnel) · un seul pseudo-terminal à la fois |
+| `src/freebuff/worker.ts` | une passe de tâche Freebuff : tours, vérification, alertes, bilan |
+| `src/snapshot.ts` · `src/perimeter.ts` · `src/worktree.ts` · `src/redact.ts` | instantanés · hors périmètre · worktree · masquage des secrets |
+| `src/mcp.ts` · `src/tasks.ts` | serveur MCP · cycle de vie des tâches, verrous, vérification |
+| `src/agent.ts` · `src/tools.ts` · `src/provider.ts` | worker API : boucle, outils, client compatible OpenAI |
+| `src/journal.ts` · `src/workspace.ts` · `src/policy.ts` · `src/shell.ts` | diff/revert, confinement, politique, exécution |
+| `src/store.ts` · `src/report.ts` · `src/dashboard.ts` · `assets/dashboard.html` | persistance, rapports, tableau de bord |
+| `skills/maestro/SKILL.md` | règles de délégation et limites des workers pour Opus |
 
-## 11. Pourquoi pas Freebuff ? (étude préalable)
-
-Le projet visait au départ Freebuff (gratuit, financé par la publicité). Vérification faite en décembre 2026,
-sur le code des paquets npm et l'issue [CodebuffAI/freebuff#947](https://github.com/CodebuffAI/freebuff/issues/947) :
-
-- **La CLI `freebuff` n'a aucun mode non interactif** : `-p`, `--print`, `--headless` et `--json` sont
-  refusés, et une entrée redirigée reste bloquée sur la connexion (constaté jusqu'à la v0.2.36). L'issue est
-  toujours ouverte, sans réponse des mainteneurs.
-- **Le SDK `@codebuff/sdk` (v0.10.7) a son backend codé en dur sur `codebuff.com`** et exige une clé
-  Codebuff **payante**. Il ne donne pas accès au quota gratuit de Freebuff.
-- Automatiser l'interface texte de Freebuff serait fragile et contournerait son modèle financé par la
-  publicité.
-
-Le prix de DeepSeek en direct (quelques centièmes de centime par tâche, voir le rapport ci-dessus) rend
-cette contrainte sans intérêt. Pour un coût nul, OpenRouter `:free` et Ollama sont pris en charge.
-
-**Projets voisins étudiés**, dont maestro reprend les meilleures idées :
-[PsChina/deepseek-as-subagent](https://github.com/PsChina/deepseek-as-subagent) (séparation lecture/écriture,
-sessions reprenables), [gaztrabisme/deepseek-subagent-mcp](https://github.com/gaztrabisme/deepseek-subagent-mcp)
-(vérification exécutée par le serveur), [putuandy/claude-opencode-mcp](https://github.com/putuandy/claude-opencode-mcp)
-(diff de session), [BeehiveInnovations/pal-mcp-server](https://github.com/BeehiveInnovations/pal-mcp-server)
-(`clink`). Aucun ne réunit à la fois la compatibilité Windows, la vérification avec auto-correction, le
-journal diff/revert sans git, le verrou inter-sessions et le tableau de bord.
-
-## 12. Développement
+## 12. Développement et tests
 
 ```powershell
-npm install
-npm test          # compile puis lance les 40 tests (unitaires + bout en bout + serveur MCP réel)
-npm run dev       # compilation en continu
+npm run dev        # compilation en continu
+npm test           # compilation + 87 tests (le test réel est ignoré sans MAESTRO_E2E_FREEBUFF=1)
 ```
 
-Les tests de bout en bout utilisent un faux fournisseur compatible OpenAI qui rejoue des scénarios :
-réussite, auto-fix, échec de vérification, relance puis revert, annulation, erreur 401, boucle, budget
-épuisé, concurrence. Le serveur MCP est testé comme processus réel, via le transport stdio du SDK officiel.
+- `test/freebuff.unit.test.ts` : analyse du journal, détection de fin de tour, interruption, absence de
+  jeton, écrans, menu `/model`, conversation, `settings.json` (restauration), sessions, verrou, secrets,
+  hors périmètre, instantanés — sur des **fixtures tirées du vrai binaire 0.2.39** (anonymisées).
+- `test/freebuff.e2e.test.ts` : TaskManager complet dans un **vrai pseudo-terminal**, avec un faux binaire
+  (`test/fixtures/fake-freebuff.mjs`, réservé aux tests) : vérification et correction, `--continue`,
+  connexion absente, écrans bloquants sans aucune touche, délai par tour avec arrêt de l'arbre (aucun
+  orphelin), annulation, file globale, écriture hors dossier, commande interdite, modèle restauré, version
+  non validée, lecture seule, worktree.
+- `test/freebuff.real.test.ts` : **le vrai binaire**, sans simulation (hello.c, vérification gcc, puis
+  `task_continue`). Il consomme des tours de ta session, il ne tourne donc que sur demande :
+
+```powershell
+$env:MAESTRO_E2E_FREEBUFF = "1"; npx vitest run test/freebuff.real.test.ts
+```
 
 ## 13. Limites connues
 
-- Les changements faits **par des commandes** (installations, générateurs) ne sont pas annulés par
-  `task_revert`. Ils sont listés dans le rapport (détection via git).
-- La politique de commandes est une liste noire : elle protège des erreurs courantes, pas d'un worker
-  malveillant.
-- La qualité dépend du modèle choisi. Les petits modèles locaux gèrent souvent mal les appels d'outils :
-  `maestro doctor` le signale.
-- Les tarifs affichés sont des estimations. Fais foi à la facturation de ton fournisseur.
+- **Freebuff n'a pas d'interface programmable** : maestro dépend du format de son journal, de ses fichiers
+  de conversation et de quelques textes d'écran. Une mise à jour peut les changer, d'où le refus des
+  versions non validées. Le lanceur npm peut mettre le binaire à jour au démarrage de `freebuff` :
+  après une mise à jour, relance `npm test` et le test réel avant d'ajouter la version à
+  `freebuff.testedVersions`.
+- Le **décompte des sessions** est tenu par maestro (fenêtre d'une heure ouverte au premier tour) ; il ne
+  voit ni ton solde d'heures ni les sessions ouvertes à la main dans Freebuff ou Freebuff Desktop. Les
+  écrans de Freebuff (« Session limit reached », « Not enough hours ») font foi : maestro s'y arrête.
+- Le niveau de réflexion des modèles absents de la table de maestro (nouveaux modèles) est laissé à
+  Freebuff ; le rapport l'indique.
+- Freebuff peut passer de **DeepSeek V4.1 Flash Fast** (premium) à **DeepSeek V4.1 Flash** (« 10/17 »)
+  quand le premier est indisponible ; le rapport indique le modèle réellement affiché à la fin du tour.
+- **Freebuff Desktop ouvert** : l'offre gratuite partage une session entre CLI et Desktop ; si Freebuff
+  propose de reprendre l'autre session, maestro s'arrête (`blocked`) au lieu de la prendre.
+- Les écritures de Freebuff ne sont pas filtrées en amont : seulement constatées, annulables dans le
+  dossier, signalées au-dehors.
+- Le worker API dépend de la qualité des appels d'outils du modèle : DeepSeek et Qwen3-Coder s'en sortent
+  bien ; les petits modèles locaux beaucoup moins.
+- Les changements faits par des commandes hors du dossier suivi (installations globales, `node_modules`)
+  ne sont pas annulés par `task_revert` : le rapport les liste.

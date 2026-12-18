@@ -1,6 +1,13 @@
 import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import type { MaestroConfig } from './config.js';
+import { authStatus } from './freebuff/auth.js';
+import { describeLedger } from './freebuff/ledger.js';
+import { readHolder } from './freebuff/lock.js';
+import { processAlive } from './freebuff/pty.js';
+import { resolveFreebuff } from './freebuff/resolve.js';
+import { ledgerFor } from './freebuff/worker.js';
 import { ACTIVE_STATUSES, type TaskStore } from './store.js';
 import type { TaskManager } from './tasks.js';
 import { VERSION } from './version.js';
@@ -50,8 +57,28 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
       if (parts[0] !== 'api') return send(res, 404, { error: 'introuvable' });
 
       if (req.method === 'GET' && parts[1] === 'info') {
+        let fbVersion: string | null = null;
+        let fbError: string | null = null;
+        try {
+          fbVersion = resolveFreebuff(o.cfg.freebuff).version;
+        } catch (err) {
+          fbError = (err as Error).message;
+        }
+        const st = ledgerFor(o.cfg).status();
+        const holder = readHolder(path.join(o.cfg.home, 'locks', 'freebuff.lock'));
         return send(res, 200, {
           version: VERSION,
+          defaultProvider: o.cfg.defaultProvider,
+          freebuff: {
+            version: fbVersion,
+            error: fbError,
+            auth: authStatus(o.cfg.freebuff.home).ok,
+            session: describeLedger(st),
+            remainingMs: st.remainingMs,
+            usedToday: st.usedToday,
+            perDay: st.perDay,
+            busyWith: holder && processAlive(holder.pid) ? holder.taskId : null,
+          },
           provider: o.cfg.provider.name,
           model: o.cfg.provider.model,
           baseUrl: o.cfg.provider.baseUrl,
@@ -66,6 +93,9 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
           title: t.title,
           status: t.status,
           mode: t.mode,
+          provider: t.provider,
+          turns: t.freebuff?.turns ?? 0,
+          warnings: t.warnings?.length ?? 0,
           workspace: t.workspace,
           model: t.model,
           createdAt: t.createdAt,
@@ -91,6 +121,15 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
 
         if (req.method === 'GET' && parts.length === 3) {
           return send(res, 200, { task, events: o.store.events(id, 600) });
+        }
+        if (req.method === 'GET' && parts[3] === 'screen') {
+          let screen = '';
+          try {
+            screen = fs.readFileSync(path.join(o.store.dir(id), 'screen.txt'), 'utf8');
+          } catch {
+            screen = '';
+          }
+          return send(res, 200, screen, 'text/plain; charset=utf-8');
         }
         if (req.method === 'GET' && parts[3] === 'diff') {
           let diff = '';

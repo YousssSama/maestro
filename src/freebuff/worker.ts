@@ -14,7 +14,8 @@ import { Workspace } from '../workspace.js';
 import { authStatus } from './auth.js';
 import { describeLedger, QuotaExhausted, SessionLedger } from './ledger.js';
 import type { FreebuffLease } from './lock.js';
-import { applyModel, isModelId, type ModelOverride, restorePendingModel } from './model.js';
+import { applySettings, isModelId, type ModelOverride, restorePendingModel } from './model.js';
+import { expectedLabel, isReasoningChoice, planReasoning, type ReasoningPlan } from './reasoning.js';
 import { freebuffFixMessage } from './prompts.js';
 import { FreebuffUnavailable, resolveFreebuff } from './resolve.js';
 import { FreebuffBlocked, FreebuffSession, freebuffEnv, type TurnResult } from './session.js';
@@ -135,8 +136,12 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
     const auth = authStatus(fb.home);
     if (!auth.ok) throw new FreebuffBlocked('auth', auth.reason!);
     const quota = ledger.status();
-    if (!quota.active && quota.usedToday >= quota.perDay) ledger.begin(task.id); // lève QuotaExhausted
-    if (task.model && isModelId(task.model)) model = applyModel(fb.home, task.model, modelMarker(cfg));
+    if (!quota.active && quota.perDay > 0 && quota.usedToday >= quota.perDay) ledger.begin(task.id); // lève QuotaExhausted
+    const wantedModel = task.model && isModelId(task.model) ? task.model : undefined;
+    const choice = task.reasoning && isReasoningChoice(task.reasoning) ? task.reasoning : fb.reasoning;
+    const plan: ReasoningPlan = planReasoning(choice, wantedModel);
+    const efforts = Object.fromEntries(Object.entries(plan.efforts).map(([id, p]) => [id, p.effort]));
+    model = applySettings(fb.home, { model: wantedModel, efforts }, modelMarker(cfg));
 
     d.event({ type: 'freebuff', message: `Lancement de Freebuff ${bin.version}${st.chatId ? ` (reprise de la conversation ${st.chatId})` : ''}…` });
     session = await FreebuffSession.open({
@@ -150,9 +155,18 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
       onSpawn: (pid) => d.lease.setChild(pid, bin.command),
     });
     st.chatId = session.chatId ?? st.chatId;
-    st.model = session.info().model ?? st.model;
+    const shown = session.info();
+    st.model = shown.model ?? st.model;
+    st.effort = shown.effort ?? st.effort;
     d.update(task);
-    d.event({ type: 'freebuff', message: `Freebuff prêt · conversation ${st.chatId} · modèle ${st.model ?? 'inconnu'}` });
+    d.event({ type: 'freebuff', message: `Freebuff prêt · conversation ${st.chatId} · modèle ${st.model ?? 'inconnu'} · réflexion ${st.effort ?? 'inconnue'}` });
+    const expected = expectedLabel(plan, shown.model);
+    if (expected?.note) d.event({ type: 'freebuff', message: expected.note });
+    if (expected && shown.effort && shown.effort.toLowerCase() !== expected.label.toLowerCase()) {
+      warn(`Niveau de réflexion : Freebuff affiche « ${shown.effort} » au lieu de « ${expected.label} » demandé (${choice}).`);
+    } else if (!expected && choice !== 'auto') {
+      d.event({ type: 'freebuff', message: `Niveau de réflexion « ${choice} » : modèle « ${shown.model ?? 'inconnu'} » non répertorié par maestro, niveau laissé à Freebuff.` });
+    }
 
     const maxAttempts = 1 + task.autoFixAttempts;
     let attempt = 0;
@@ -197,6 +211,11 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
         },
       });
       lastTurn = result;
+      // Freebuff peut changer de modèle en cours de route (Flash Fast indisponible → repli sur
+      // « DeepSeek V4.1 Flash 10/17 ») : on retient celui affiché une fois le tour terminé.
+      const after = session.info();
+      st.model = after.model ?? st.model;
+      st.effort = after.effort ?? st.effort;
 
       // Bilan du tour
       const delta = snapshot.afterTurn();

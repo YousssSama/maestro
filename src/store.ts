@@ -27,6 +27,8 @@ export interface FreebuffTaskState {
   version?: string;
   /** Modèle réellement affiché par Freebuff. */
   model?: string;
+  /** Niveau de réflexion réellement affiché par Freebuff (« Max », « Balanced »…). */
+  effort?: string;
   turns: number;
   latenciesMs: number[];
   credits: number;
@@ -67,6 +69,8 @@ export interface Task {
   freebuff?: FreebuffTaskState;
   /** Délai par tour (Freebuff). */
   turnTimeoutSec?: number;
+  /** Niveau de réflexion demandé pour le worker Freebuff (auto, instant, balanced, high, max, ultra). */
+  reasoning?: string;
   /** Alertes de sécurité : écritures hors dossier, commandes normalement interdites, fichiers non annulables. */
   warnings?: string[];
   /** Tâche isolée dans un worktree git jetable. */
