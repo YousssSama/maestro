@@ -155,7 +155,7 @@ function printEvent(e: StoredEvent): void {
       process.stdout.write(`  ${yellow('⚠')} ${e.message}\n`);
       break;
     case 'turn_start':
-      process.stdout.write(`  ${blue('⇢')} tour ${e.turn} (${e.kind === 'fix' ? 'correction' : e.kind === 'followup' ? 'suivi' : 'brief'}) envoyé à Freebuff${e.session ? dim(` · ${String(e.session)}`) : ''}\n`);
+      process.stdout.write(`  ${blue('⇢')} tour ${e.turn} (${e.kind === 'fix' ? 'correction' : e.kind === 'followup' ? 'suivi' : 'brief'}) en préparation${e.session ? dim(` · ${String(e.session)}`) : ''}\n`);
       break;
     case 'turn_end':
       process.stdout.write(`  ${e.status === 'completed' ? green('⇠') : red('⇠')} tour ${e.turn} : ${e.status} en ${Math.round(Number(e.latencyMs) / 100) / 10}s · ${e.steps} étape(s) · ${e.files} fichier(s)\n`);
@@ -414,7 +414,7 @@ async function main(): Promise<number> {
   if (cmd === 'freebuff') return freebuffCommand(cfg, p.positional.shift(), p.positional.shift());
 
   const store = new TaskStore(cfg.home);
-  const manager = new TaskManager(cfg, store);
+  const manager = new TaskManager(cfg, store, 'cli');
 
   if (cmd === 'status') {
     const code = await freebuffCommand(cfg, 'status');

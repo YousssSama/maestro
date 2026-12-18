@@ -89,6 +89,12 @@ describe('TaskManager — bout en bout avec un faux fournisseur', () => {
     await manager.wait(t.id, 10000);
     expect((await post('continue', { reviewed: true })).status).toBe(409);
     expect(manager.get(t.id)?.runs).toBe(2);
+    const history = store.events(t.id);
+    expect(history.find((e) => e.type === 'continued')).toMatchObject({ actor: 'dashboard', run: 2, taskId: t.id });
+    expect(history.find((e) => e.type === 'reviewed')?.actor).toBe('dashboard');
+    expect(history.find((e) => e.type === 'acknowledged')?.actor).toBe('dashboard');
+    expect(history.find((e) => e.type === 'assistant')?.actor).toBe('worker');
+    expect(history.find((e) => e.type === 'status')?.actor).toBe('maestro');
   });
 
   it('recalcule les places API, le verrou et le plafond local sans ouvrir de session distante', async () => {

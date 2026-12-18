@@ -191,21 +191,24 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
             return send(res, 409, { error: 'La tâche a changé. Actualise le détail.' });
           }
           if (parts[3] === 'acknowledge') {
-            o.store.appendEvent(id, { type: 'acknowledged', run: current.runs, message: 'Incident lu. La revue reste indépendante.' });
+            o.store.appendEvent(id, { type: 'acknowledged', actor: 'dashboard', run: current.runs, message: 'Incident lu. La revue reste indépendante.' });
             return send(res, 200, { ok: true });
           }
           if (parts[3] === 'continue' && (typeof body.message !== 'string' || !body.message.trim())) {
             return send(res, 400, { error: 'Ajoute une consigne de reprise.' });
           }
-          const result = parts[3] === 'resume' ? o.manager.resume(id)
-            : o.manager.continue(id, body.message, { reviewed: body.reviewed === true });
+          const result = parts[3] === 'resume' ? o.manager.resume(id, 'dashboard')
+            : o.manager.continue(id, body.message, { origin: 'dashboard', reviewed: body.reviewed === true });
           return send(res, 202, { id, status: result.status, reason: result.reason });
         }
         if (req.method === 'POST' && parts[3] === 'cancel') {
           if (req.headers['x-maestro'] !== '1') return send(res, 403, { error: 'en-tête x-maestro requis' });
           if (!ACTIVE_STATUSES.has(task.status)) return send(res, 409, { error: 'tâche déjà terminée' });
-          if (o.manager) o.manager.cancel(id);
-          else o.store.requestCancel(id);
+          if (o.manager) o.manager.cancel(id, 'dashboard');
+          else {
+            o.store.requestCancel(id);
+            o.store.appendEvent(id, { type: 'cancel_requested', actor: 'dashboard' });
+          }
           return send(res, 202, { ok: true });
         }
       }

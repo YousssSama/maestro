@@ -104,6 +104,11 @@
   .ev time { color: var(--faint); font-family: var(--mono); font-size: 11.5px; padding-top: 3px; }
   .ev .ico { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-size: 12px; background: var(--idle-soft); color: var(--idle); }
   .ev .body { min-width: 0; padding-top: 1px; }
+  .by { display:flex; flex-wrap:wrap; gap:5px; align-items:center; font-size:11.5px; color:var(--muted); margin:0 0 3px; }
+  .by b { color:var(--muted); border-radius:5px; padding:1px 6px; background:var(--idle-soft); }
+  .by.worker b { color:var(--run); background:var(--run-soft); }
+  .by.mcp b { color:var(--accent); background:var(--accent-soft); }
+  .by.dashboard b, .by.cli b { color:var(--ok); background:var(--ok-soft); }
   .ev .tool { font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
   .ev .arg { font-family: var(--mono); font-size: 12.5px; color: var(--muted); word-break: break-all; }
   .ev details summary { cursor: pointer; color: var(--muted); font-size: 12px; list-style: none; }
@@ -397,12 +402,28 @@
       </button>`).join('');
   }
 
+  const actorNames = new Map(Object.entries({
+    cli: 'CLI', mcp: 'Orchestrateur MCP', local: 'Client local', maestro: 'Maestro', dashboard: 'Tableau de bord',
+  }));
+  function actorLabel(e) {
+    if (e.actor === 'worker') return e.provider === 'freebuff' ? 'Freebuff' + (e.workerId ? ' #' + e.workerId : '') : 'Worker ' + (e.provider || 'API');
+    return actorNames.get(e.actor) || 'Origine inconnue';
+  }
   function eventRow(e) {
     const time = new Date(e.t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    const row = (k, ico, body) => `<div class="ev k-${k}"><time>${time}</time><div class="ico">${ico}</div><div class="body">${body}</div></div>`;
+    const context = [e.actor === 'worker' && e.workerModel, e.agent, e.turn && 'tour ' + e.turn,
+      e.run && 'passe ' + e.run, e.evidence === 'transcript' && 'conversation relue après le tour',
+      e.requestedBy && 'demande via ' + actorLabel({ actor: e.requestedBy })].filter(Boolean).join(' · ');
+    const by = '<div class="by ' + esc(e.actor || '') + '"><b>' + esc(actorLabel(e)) + '</b>' + esc(context) + '</div>';
+    const row = (k, ico, body) => `<div class="ev k-${k}"><time>${time}</time><div class="ico">${ico}</div><div class="body">${by}${body}</div></div>`;
     const a = e.args || {};
     switch (e.type) {
-      case 'step': return `<div class="ev k-step"><time></time><div></div><div class="body">étape ${e.step}</div></div>`;
+      case 'step': return row('step', '·', 'Étape ' + esc(e.step));
+      case 'submitted': return row('call', '⇢', 'Envoi au terminal');
+      case 'worker_send': return row('sys', '✓', 'Envoi observé dans le journal Freebuff');
+      case 'worker_file': return row('call', '↳', 'Écriture signalée · ' + esc(e.path));
+      case 'worker_command': return row('call', '›', 'Commande signalée dans le journal Freebuff');
+      case 'correction': return row('sys', '↻', esc(e.message));
       case 'tool_call': {
         if (e.name === 'finish') return row('ok', '⚑', `<span class="tool">finish</span> <span class="arg">${esc(a.status || '')}</span>`);
         const main = a.command ?? a.query ?? a.pattern ?? a.path ?? '';
@@ -417,14 +438,14 @@
       case 'verify_start': return row('call', '▶', `Vérification (tentative ${e.attempt}) : <span class="arg">${esc(e.command)}</span>`);
       case 'verify_end': return row(e.passed ? 'ok' : 'err', e.passed ? '✓' : '✕', `Vérification ${e.passed ? 'réussie' : e.timedOut ? 'expirée' : 'en échec (code ' + esc(e.exitCode) + ')'}${!e.passed && e.outputTail ? `<details><summary>sortie</summary><pre>${esc(e.outputTail)}</pre></details>` : ''}`);
       case 'created': return row('sys', '＋', `Tâche créée · ${esc(e.mode)} · ${esc(e.model)}`);
-      case 'continued': return row('say', '↻', `<b>Relance n°${esc(e.run)} par l'orchestrateur</b><div class="say" style="margin-top:4px">${esc(e.message)}</div>`);
+      case 'continued': return row('say', '↻', `<b>Relance n°${esc(e.run)}</b><div class="say" style="margin-top:4px">${esc(e.message)}</div>`);
       case 'status': return row(e.status === 'done' ? 'ok' : ['failed', 'cancelled'].includes(e.status) ? 'err' : 'sys', '●', `Statut : <b>${esc(LABEL[e.status] || e.status)}</b>${e.reason ? ' — ' + esc(e.reason) : ''}`);
       case 'report_size': return row('sys', '↘', esc(e.avoidedChars) + ' caractères retirés du rapport');
       case 'resumed': return row('sys', '↻', 'Reprise au point enregistré');
       case 'decision': case 'acknowledged': case 'reviewed': case 'recovery':
       case 'notice': case 'freebuff': return row('sys', 'i', esc(e.message));
       case 'warning': return row('err', '⚠', `<b>${esc(e.message)}</b>`);
-      case 'turn_start': return row('call', '⇢', `<b>Tour ${esc(e.turn)}</b> envoyé à Freebuff (${e.kind === 'fix' ? 'correction après vérification' : e.kind === 'followup' ? 'suivi de l\'orchestrateur' : 'brief'})${e.session ? ` <span class="muted">· ${esc(e.session)}</span>` : ''}`);
+      case 'turn_start': return row('call', '⇢', `<b>Tour ${esc(e.turn)}</b> en préparation (${e.kind === 'fix' ? 'correction après vérification' : e.kind === 'followup' ? 'suivi' : 'brief'})${e.session ? ` <span class="muted">· ${esc(e.session)}</span>` : ''}`);
       case 'turn_end': return row(e.status === 'completed' ? 'ok' : 'err', '⇠', `Tour ${esc(e.turn)} : <b>${esc(e.status)}</b> en ${fmtDur(e.latencyMs)} · ${esc(e.steps)} étape(s) · ${esc(e.files)} fichier(s) touché(s)`);
       case 'cancel_requested': return row('err', '■', 'Annulation demandée');
       case 'reverted': return row('sys', '↺', `Annulation des modifications : ${(e.reverted || []).length} fichier(s) restauré(s)`);

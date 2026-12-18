@@ -232,15 +232,23 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
         },
         onSubmitted: () => {
           submitted = true;
+          d.event({ type: 'submitted', turn: turnNo, kind });
           st.turns = turnNo;
           st.submission!.phase = 'sent';
           d.update(task);
         },
         onEvent: (e: FbEvent) => {
-          if (e.kind === 'step_start') {
+          const observedAt = new Date(e.t).toISOString();
+          if (e.kind === 'send') {
+            d.event({ type: 'worker_send', turn: turnNo, agent: e.agent, observedAt });
+          } else if (e.kind === 'file') {
+            d.event({ type: 'worker_file', turn: turnNo, path: short(e.path), action: e.action, observedAt });
+          } else if (e.kind === 'command') {
+            d.event({ type: 'worker_command', turn: turnNo, observedAt });
+          } else if (e.kind === 'step_start') {
             task.steps += 1;
             d.update(task);
-            d.event({ type: 'step', step: task.steps });
+            d.event({ type: 'step', step: task.steps, agent: e.agent, observedAt, turn: turnNo });
           } else if (e.kind === 'session_resumed') {
             d.event({ type: 'freebuff', message: 'Freebuff reprend la session horaire laissée par la CLI précédente.' });
           } else if (e.kind === 'session_over') {
@@ -282,12 +290,12 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
       if (digest) {
         st.credits += digest.credits;
         for (const t of digest.tools) {
-          d.event({ type: 'tool_call', id: t.id, name: t.name, args: toolArgs(t) });
-          d.event({ type: 'tool_result', id: t.id, name: t.name, ok: null, preview: short(t.output, 600) });
+          d.event({ type: 'tool_call', evidence: 'transcript', turn: turnNo, id: t.id, name: t.name, args: toolArgs(t) });
+          d.event({ type: 'tool_result', evidence: 'transcript', turn: turnNo, id: t.id, name: t.name, ok: null, preview: short(t.output, 600) });
         }
         if (digest.text) {
           task.summary = redactSecrets(digest.text);
-          d.event({ type: 'assistant', text: clipOutput(task.summary, 2000) });
+          d.event({ type: 'assistant', evidence: 'transcript', turn: turnNo, text: clipOutput(task.summary, 2000) });
         }
         for (const p of outsideToolWrites(writtenPaths(digest.tools), ws.root)) {
           needsReview = true;

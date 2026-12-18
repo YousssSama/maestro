@@ -70,7 +70,7 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 @media print{#c14 .follow-filters{display:none}#c14 section[hidden]{display:block}#c14 tr[hidden]{display:table-row}.hero a{color:inherit}}
 </style></head>
 <body id="top"><main>
-<nav aria-label="Sommaire"><div class="brand"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 24V8l10 10L26 8v16" fill="none" stroke="#fff" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/></svg> maestro</div><a href="#top">Vue d’ensemble</a><a href="#lookup">Filtrer les contrôles</a><div class="navgroup">Spécification</div><a href="#c1"><b>01</b>Parallélisme</a><a href="#c2"><b>02</b>Blocage et reprise</a><a href="#c3"><b>03</b>Lots sans surveillance</a><a href="#c4"><b>04</b>Événements et flux</a><a href="#c5"><b>05</b>Sous-agents</a><a href="#c6"><b>06</b>MCP par tâche</a><a href="#c7"><b>07</b>Usage</a><a href="#c8"><b>08</b>Annulation</a><a href="#c9"><b>09</b>Codes de sortie</a><a href="#c10"><b>10</b>Qualification</a><a href="#c11"><b>11</b>Tests et livrables</a><div class="navgroup">Recommandations</div><a href="#c12"><b>12</b>Publicités et interface</a><a href="#c13"><b>13</b>Autorisation et déploiement</a><a href="#c14"><b>14</b>30 améliorations</a><a href="#c15"><b>15</b>Ordre de réalisation</a></nav>
+<nav aria-label="Sommaire"><div class="brand"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 24V8l10 10L26 8v16" fill="none" stroke="#fff" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/></svg> maestro</div><a href="#top">Vue d’ensemble</a><a href="#lookup">Filtrer les contrôles</a><div class="navgroup">Spécification</div><a href="#c1"><b>01</b>Parallélisme</a><a href="#c2"><b>02</b>Blocage et reprise</a><a href="#c3"><b>03</b>Lots sans surveillance</a><a href="#c4"><b>04</b>Événements et flux</a><a href="#c5"><b>05</b>Sous-agents</a><a href="#c6"><b>06</b>MCP par tâche</a><a href="#c7"><b>07</b>Usage</a><a href="#c8"><b>08</b>Annulation</a><a href="#c9"><b>09</b>Codes de sortie</a><a href="#c10"><b>10</b>Qualification</a><a href="#c11"><b>11</b>Tests et livrables</a><div class="navgroup">Recommandations</div><a href="#c12"><b>12</b>Publicités et interface</a><a href="#c13"><b>13</b>Autorisation et déploiement</a><a href="#c14"><b>14</b>30 améliorations</a><a href="#c15"><b>15</b>Ordre de réalisation</a><a href="#c16"><b>16</b>Supervision</a></nav>
 <article>
 <header class="hero"><div class="eyebrow">Audit du 18 décembre 2026 · v0.2.0</div><h1>Maestro et Freebuff</h1>
 <p>Windows · branche main · base Git <code>63742dd</code> et modifications locales</p>
@@ -1094,6 +1094,16 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 <p><strong>Choix pratique.</strong> Pour travailler immédiatement sur l’ordonnanceur, les lots et le parallélisme, Maestro dispose déjà d’un chemin API concurrent. Développer et tester ces fonctions sur ce chemin permet de ne pas faire dépendre le projet de l’hypothèse des profils Freebuff indépendants. Garder la sélection du fournisseur explicite.</p>
 </section>
 
+<section class="level2" id="c16">
+<h2>16. Suivi de la supervision</h2>
+<p>Ce suivi complète les points 19, 22, 25 et 30 du chapitre 14. Les contrôles historiques conservent leur numérotation.</p>
+<div class="table" tabindex="0"><table><thead><tr><th>Priorité</th><th>Besoin</th><th>État</th><th>Portée et limites</th></tr></thead><tbody>
+<tr><td>P0.1</td><td>Qui a fait quoi</td><td>✅ Vérifié</td><td>Chaque nouvelle ligne distingue Maestro, worker, client MCP, CLI ou tableau. Le profil, le modèle et le tour sont indiqués quand ils sont connus. Les anciens événements sans auteur restent d’origine inconnue.</td></tr>
+<tr><td>P0.2</td><td>Journal chronologique</td><td>☐ À faire</td><td>Conserver et parcourir les événements au-delà de 600 lignes, reprendre la lecture avec un curseur et signaler les lacunes.</td></tr>
+<tr><td>P1.1</td><td>Pourquoi cette décision</td><td>◐ Partiel</td><td>Le brief, les consignes, le niveau de réflexion et les résultats sont visibles. Il manque des justifications synthétiques explicites et attribuées, avec les options écartées.</td></tr>
+<tr><td>P1.2</td><td>Relecture de session</td><td>☐ À faire</td><td>Parcourir les tours, actions, fichiers et incidents enregistrés sans relancer le worker.</td></tr>
+<tr><td>P1.3</td><td>Pilotage des workers</td><td>◐ Partiel</td><td>Le point 22 couvre les actions après arrêt et l’annulation. Le pilotage pendant le travail reste à ajouter.</td></tr>
+</tbody></table></div></section>
 </article></main>
 <script>const sections = Array.from(document.querySelectorAll('article .level2'));
 const byId=id=>document.getElementById(id);

@@ -89,7 +89,17 @@ export interface Task {
   worktree?: WorktreeInfo;
 }
 
+export type RequestOrigin = 'cli' | 'mcp' | 'dashboard' | 'local';
+export type Actor = RequestOrigin | 'maestro' | 'worker' | 'unknown';
+
 export interface StoredEvent {
+  actor?: Actor;
+  taskId?: string;
+  provider?: string;
+  workerId?: number;
+  workerModel?: string;
+  run?: number;
+  turn?: number;
   t: string;
   type: string;
   [k: string]: unknown;
@@ -192,7 +202,16 @@ export class TaskStore {
   }
 
   appendEvent(id: string, event: Omit<StoredEvent, 't'>): void {
-    const line = JSON.stringify({ t: new Date().toISOString(), ...event }, redactField);
+    const task = this.get(id);
+    const fb = task?.freebuff;
+    const workerEvent = ['assistant', 'tool_call', 'step', 'worker_file', 'worker_command', 'worker_send'].includes(String(event.type))
+      || (event.type === 'tool_result' && fb);
+    const line = JSON.stringify({
+      ...event, t: new Date().toISOString(), taskId: id,
+      actor: event.actor ?? (workerEvent ? 'worker' : 'maestro'),
+      provider: task?.provider, workerId: fb?.workerId, workerModel: fb ? fb.model : task?.model,
+      run: event.run ?? task?.runs, turn: event.turn ?? (workerEvent && fb ? fb.turns : undefined),
+    }, redactField);
     fs.appendFileSync(path.join(this.dir(id), 'events.jsonl'), `${line}\n`);
   }
 

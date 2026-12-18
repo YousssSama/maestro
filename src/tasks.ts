@@ -22,7 +22,7 @@ import { checkCommand } from './policy.js';
 import { buildBrief, systemPrompt, verifyFailedMessage } from './prompts.js';
 import { addUsage, ChatClient, type ChatMessage, emptyUsage } from './provider.js';
 import { clipOutput, detectShell } from './shell.js';
-import { ACTIVE_STATUSES, isPidAlive, newTaskId, type Task, type TaskStore } from './store.js';
+import { type RequestOrigin, ACTIVE_STATUSES, isPidAlive, newTaskId, type Task, type TaskStore } from './store.js';
 import { ToolRuntime, type TaskMode } from './tools.js';
 import { runVerification } from './verify.js';
 import { Workspace } from './workspace.js';
@@ -88,6 +88,7 @@ export class TaskManager extends EventEmitter {
   constructor(
     readonly cfg: MaestroConfig,
     readonly store: TaskStore,
+    private readonly origin: RequestOrigin = 'local',
   ) {
     super();
     this.setMaxListeners(100);
@@ -185,7 +186,7 @@ export class TaskManager extends EventEmitter {
         pendingPrompt: freebuffBrief({ task: task.brief, mode, verify: task.verify, contextFiles, workspace: ws.root }),
       };
       this.store.save(task);
-      this.event(task.id, { type: 'created', title: task.title, mode, model: `freebuff · ${task.model}` });
+      this.event(task.id, { type: 'created', actor: this.origin, title: task.title, mode, model: `freebuff · ${task.model}` });
       if (worktree) this.event(task.id, { type: 'notice', message: `Worktree jetable : ${worktree.path} (HEAD ${worktree.head.slice(0, 10)})` });
       void this.execute(task.id, { kind: 'freebuff' });
       return task;
@@ -198,7 +199,7 @@ export class TaskManager extends EventEmitter {
     task.apiPhase = 'prepared';
     this.store.save(task);
     this.store.saveMessages(task.id, messages);
-    this.event(task.id, { type: 'created', title: task.title, mode, model: task.model });
+    this.event(task.id, { type: 'created', actor: this.origin, title: task.title, mode, model: task.model });
     if (worktree) this.event(task.id, { type: 'notice', message: `Worktree jetable : ${worktree.path} (HEAD ${worktree.head.slice(0, 10)})` });
     void this.execute(task.id, { kind: 'api', messages });
     return task;
@@ -211,7 +212,7 @@ export class TaskManager extends EventEmitter {
     try { return fn(this.mustGet(full)); } finally { lease.release(); }
   }
 
-  resume(id: string): Task {
+  resume(id: string, origin = this.origin): Task {
     this.store.reapOrphans();
     return this.transition(id, (task) => {
       if (!['interrupted', 'blocked'].includes(task.status) || this.running.has(task.id)) {
@@ -232,7 +233,7 @@ export class TaskManager extends EventEmitter {
           task.files = journal.changes();
         }
         this.update(task);
-        this.event(task.id, { type: 'recovery', answered, message: task.reason });
+        this.event(task.id, { type: 'recovery', requestedBy: origin, answered, message: task.reason });
         return task;
       }
       this.assertNoDrift(task);
@@ -253,17 +254,17 @@ export class TaskManager extends EventEmitter {
       task.status = 'queued';
       task.reason = task.endedAt = undefined;
       this.store.save(task);
-      this.event(task.id, { type: 'resumed', run: task.runs });
+      this.event(task.id, { type: 'resumed', actor: origin, run: task.runs });
       void this.execute(task.id, job);
       return task;
     });
   }
 
-  continue(id: string, message: string, opts: { verify?: string | null; maxSteps?: number; reasoning?: string; reviewed?: boolean } = {}): Task {
+  continue(id: string, message: string, opts: { verify?: string | null; maxSteps?: number; reasoning?: string; reviewed?: boolean; origin?: RequestOrigin } = {}): Task {
     return this.transition(id, () => this.continueLocked(id, message, opts));
   }
 
-  private continueLocked(id: string, message: string, opts: { verify?: string | null; maxSteps?: number; reasoning?: string; reviewed?: boolean } = {}): Task {
+  private continueLocked(id: string, message: string, opts: { verify?: string | null; maxSteps?: number; reasoning?: string; reviewed?: boolean; origin?: RequestOrigin } = {}): Task {
     const reasoning = opts.reasoning?.trim().toLowerCase();
     if (reasoning && !isReasoningChoice(reasoning)) {
       throw new TaskInputError(`Niveau de réflexion inconnu : "${opts.reasoning}" (attendu : ${REASONING_CHOICES.join(', ')}).`);
@@ -279,7 +280,7 @@ export class TaskManager extends EventEmitter {
     if (task.reviewRequired && !opts.reviewed) throw new TaskInputError('Revue requise avant la reprise. Confirme reviewed après examen du diff et des alertes.');
     if (task.reviewRequired) {
       task.reviewRequired = false;
-      this.event(task.id, { type: 'reviewed', message: 'Alertes examinées avant reprise.' });
+      this.event(task.id, { type: 'reviewed', actor: opts.origin ?? this.origin, message: 'Alertes examinées avant reprise.' });
     }
     if (opts.maxSteps) task.maxSteps = Math.max(3, Math.min(300, opts.maxSteps));
     if (reasoning && task.provider === 'freebuff') task.reasoning = reasoning;
@@ -301,7 +302,7 @@ export class TaskManager extends EventEmitter {
       st.pendingKind = unsent ? 'brief' : 'followup';
       st.submission = { phase: 'prepared', turn: st.turns + 1 };
       this.store.save(task);
-      this.event(task.id, { type: 'continued', message: message.trim().slice(0, 2000), run: task.runs });
+      this.event(task.id, { type: 'continued', actor: opts.origin ?? this.origin, message: message.trim().slice(0, 2000), run: task.runs });
       void this.execute(task.id, { kind: 'freebuff' });
       return task;
     }
@@ -312,18 +313,19 @@ export class TaskManager extends EventEmitter {
     task.apiPhase = 'prepared';
     this.store.save(task);
     this.store.saveMessages(task.id, messages);
-    this.event(task.id, { type: 'continued', message: message.trim().slice(0, 2000), run: task.runs });
+    this.event(task.id, { type: 'continued', actor: opts.origin ?? this.origin, message: message.trim().slice(0, 2000), run: task.runs });
     void this.execute(task.id, { kind: 'api', messages });
     return task;
   }
 
-  cancel(id: string): Task {
+  cancel(id: string, origin = this.origin): Task {
     const task = this.mustGet(id);
+    id = task.id;
     if (!ACTIVE_STATUSES.has(task.status)) return task;
     const ctrl = this.running.get(id);
     if (ctrl) ctrl.abort(new Error('cancelled'));
     else this.store.requestCancel(id); // tâche détenue par un autre processus maestro
-    this.event(id, { type: 'cancel_requested' });
+    this.event(id, { type: 'cancel_requested', actor: origin });
     return this.store.get(id) ?? task;
   }
 
@@ -412,7 +414,7 @@ export class TaskManager extends EventEmitter {
         const journal = new Journal(this.store.dir(task.id), Workspace.open(task.workspace));
         const skipped = [...new Set([...journal.drifted(), ...worktreeDrift(task.worktree, journal.paths())])];
         if (skipped.length) {
-          if (!dryRun) this.event(task.id, { type: 'reverted', reverted: [], skipped });
+          if (!dryRun) this.event(task.id, { type: 'reverted', requestedBy: this.origin, reverted: [], skipped });
           return { reverted: [], skipped, task };
         }
       }
@@ -421,7 +423,7 @@ export class TaskManager extends EventEmitter {
       if (fs.existsSync(task.worktree.root)) removeWorktree(task.worktree);
       task.files = [];
       this.store.save(task);
-      this.event(task.id, { type: 'reverted', reverted, skipped: [], worktreeRemoved: task.worktree.root });
+      this.event(task.id, { type: 'reverted', requestedBy: this.origin, reverted, skipped: [], worktreeRemoved: task.worktree.root });
       return { reverted, skipped: [], task };
     }
     const ws = Workspace.open(task.workspace);
@@ -430,7 +432,7 @@ export class TaskManager extends EventEmitter {
     if (dryRun) return { ...res, task };
     task.files = journal.changes();
     this.store.save(task);
-    this.event(task.id, { type: 'reverted', reverted: res.reverted, skipped: res.skipped });
+    this.event(task.id, { type: 'reverted', requestedBy: this.origin, reverted: res.reverted, skipped: res.skipped });
     return { ...res, task };
   }
 
@@ -571,6 +573,7 @@ export class TaskManager extends EventEmitter {
         lease = allocated.lease;
         st.workerId = allocated.profile.id;
         st.blockKind = undefined;
+        this.update(task);
         this.event(id, { type: 'notice', message: 'Worker Freebuff #' + st.workerId });
       } else {
         slot = await this.acquireSlot(abort.signal);
@@ -698,6 +701,7 @@ export class TaskManager extends EventEmitter {
       }
       if (await inspect() || passed || attempt >= maxAttempts) break;
       if (task.maxSteps - stepsThisRun <= 0) break;
+      this.event(task.id, { type: 'correction', attempt, message: 'Correction automatique après échec de la vérification.' });
       messages.push({ role: 'user', content: verifyFailedMessage(task.verify, v.result.exitCode, v.output, attempt, maxAttempts) });
       task.status = 'running';
       this.update(task);

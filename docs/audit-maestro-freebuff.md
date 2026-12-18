@@ -338,3 +338,15 @@ La suite locale compte 128 tests réussis et un scénario réel désactivé. Les
 | 5 · Étendre l’exécution | MCP par tâche, lots, concurrence et politique d’usage par fournisseur | Le chemin MCP et les capacités du fournisseur sont vérifiés. Deux travaux autorisés peuvent avancer sans fuite ni conflit. Le lot rend un état déterministe. |
 
 **Choix pratique.** Pour travailler immédiatement sur l’ordonnanceur, les lots et le parallélisme, Maestro dispose déjà d’un chemin API concurrent. Développer et tester ces fonctions sur ce chemin permet de ne pas faire dépendre le projet de l’hypothèse des profils Freebuff indépendants. Garder la sélection du fournisseur explicite.
+
+## 16. Suivi de la supervision
+
+Ce suivi complète les points 19, 22, 25 et 30 du chapitre 14. Les contrôles historiques conservent leur numérotation.
+
+| Priorité | Besoin | État | Portée et limites |
+|---|---|---|---|
+| P0.1 | Qui a fait quoi | ✅ Vérifié | Chaque nouvelle ligne distingue Maestro, worker, client MCP, CLI ou tableau. Le profil, le modèle et le tour sont indiqués quand ils sont connus. Les anciens événements sans auteur restent d’origine inconnue. |
+| P0.2 | Journal chronologique | ☐ À faire | Conserver et parcourir les événements au-delà de 600 lignes, reprendre la lecture avec un curseur et signaler les lacunes. |
+| P1.1 | Pourquoi cette décision | ◐ Partiel | Le brief, les consignes, le niveau de réflexion et les résultats sont visibles. Il manque des justifications synthétiques explicites et attribuées, avec les options écartées. |
+| P1.2 | Relecture de session | ☐ À faire | Parcourir les tours, actions, fichiers et incidents enregistrés sans relancer le worker. |
+| P1.3 | Pilotage des workers | ◐ Partiel | Le point 22 couvre les actions après arrêt et l’annulation. Le pilotage pendant le travail reste à ajouter. |

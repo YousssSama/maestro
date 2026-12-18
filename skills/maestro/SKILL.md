@@ -20,6 +20,8 @@ Tu échanges avec l’utilisateur, traduis son objectif en critères de réussit
 - En `readonly`, les workers API disposent d’outils de lecture. Freebuff reçoit une copie temporaire filtrée du dossier, sans les fichiers ignorés, Git ni les secrets reconnus. Une écriture détectée dans la copie est signalée. Aucune commande `verify` dans ce mode.
 - En `code`, `worktree: true` crée un worktree Git depuis HEAD. Les changements locaux non commités y sont absents. Examine le patch et vérifie son intégration dans le dossier cible avant de valider.
 
+- Lis les étiquettes d’origine dans Activité. Un client MCP ne prouve pas l’identité du modèle. Une écriture observée dans le dossier ne prouve pas à elle seule qui l’a réalisée.
+
 ## Stratégie conseillée
 
 1. Choisis les tâches cohérentes selon leurs dépendances. Tu peux demander au worker une exploration, plusieurs options avec leurs compromis, une analyse de risques, une implémentation ou une revue. Garde les arbitrages et la validation finale.

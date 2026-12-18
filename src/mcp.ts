@@ -57,7 +57,7 @@ const waitSchema = z
 
 export async function runMcpServer(cfg: MaestroConfig): Promise<void> {
   const store = new TaskStore(cfg.home);
-  const manager = new TaskManager(cfg, store);
+  const manager = new TaskManager(cfg, store, 'mcp');
   const defaultWorkspace = process.env.MAESTRO_WORKSPACE?.trim() || process.cwd();
   const ledger = ledgerFor(cfg);
   // Les limites Claude (5 h, semaine) terminent chaque rapport dès qu'un relevé existe : Opus peut déléguer davantage quand elles se remplissent.

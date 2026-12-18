@@ -443,6 +443,10 @@ maestro resume <id> | continue <id> "<msg>" [--reviewed] | revert <id> [--dry-ru
 maestro doctor | init | install-skill | dashboard | mcp
 ```
 
+### Qui a fait quoi
+
+Dans Activité, chaque nouvelle ligne indique son origine. Les appels du client MCP sont étiquetés « Orchestrateur MCP ». Le protocole ne prouve pas quel modèle l’utilise. Les demandes de la CLI et du tableau restent distinctes. Les événements du worker conservent le fournisseur, le profil, le modèle observé et le tour si disponibles. Les vérifications de Maestro sont séparées des outils déclarés par Freebuff. Une observation après le tour ne prouve ni l’heure exacte d’exécution ni l’auteur de toutes les modifications sur disque.
+
 ### Limites de Claude (session 5 h, semaine)
 
 maestro affiche tes limites d'usage de Claude à côté de l'état de Freebuff : dans l'en-tête du tableau de

@@ -91,7 +91,11 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(t.freebuff?.model).toBe('Fake Flash');
     expect(t.summary).toContain('Fake done (turn)');
     expect(t.verifyResult?.passed).toBe(true);
-    const ev = events(t.id).map((e) => e.type);
+    const rows = events(t.id);
+    expect(rows.find((e) => e.type === 'tool_call')).toMatchObject({ actor: 'worker', workerId: 1, provider: 'freebuff', turn: 1, evidence: 'transcript' });
+    expect(rows.find((e) => e.type === 'verify_start')?.actor).toBe('maestro');
+    expect(rows.find((e) => e.type === 'step')?.agent).toBeTruthy();
+    const ev = rows.map((e) => e.type);
     expect(ev).toEqual(expect.arrayContaining(['turn_start', 'step', 'tool_call', 'assistant', 'turn_end', 'verify_end']));
     expect(fs.existsSync(path.join(home, 'tasks', t.id, 'screen.txt'))).toBe(false);
     expect(manager.diff(t.id)).toContain('+Hello');
