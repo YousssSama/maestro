@@ -166,7 +166,7 @@ Les tâches "code" d'un même dossier s'exécutent l'une après l'autre ; les t�
     {
       title: 'Renvoyer la tâche au worker avec des consignes',
       description:
-        "Relance le MÊME worker avec ton retour de relecture (corrections précises, étape suivante, question à approfondir) : il garde son contexte (Freebuff : reprise de la conversation par --continue). Bien moins cher que de recommencer. Pour une tâche terminée, échouée, bloquée, annulée ou interrompue (ex. frontière de session Freebuff).",
+        "Relance le MÊME worker avec ton retour de relecture (corrections précises, étape suivante, question à approfondir) : il garde son contexte (Freebuff : reprise de la conversation par --continue). La reprise est suspendue si des fichiers suivis ont été retouchés. Pour une tâche terminée, échouée, bloquée, annulée ou interrompue (ex. frontière de session Freebuff).",
       inputSchema: {
         task_id: z.string(),
         message: z.string().min(1).describe('Consignes précises : quoi corriger, où, et le critère de réussite.'),

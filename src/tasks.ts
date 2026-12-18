@@ -174,12 +174,13 @@ export class TaskManager extends EventEmitter {
       throw new TaskInputError(`Niveau de réflexion inconnu : "${opts.reasoning}" (attendu : ${REASONING_CHOICES.join(', ')}).`);
     }
     const task = this.mustGet(id);
-    if (ACTIVE_STATUSES.has(task.status)) throw new TaskInputError(`La tâche ${id} est encore en cours (${task.status}) : attends-la ou annule-la.`);
+    if (ACTIVE_STATUSES.has(task.status) || this.running.has(task.id)) throw new TaskInputError(`La tâche ${id} est encore en cours (${task.status}) : attends-la ou annule-la.`);
     if (!message?.trim()) throw new TaskInputError('Le message de suivi est vide.');
     if (task.worktree && !fs.existsSync(task.workspace)) throw new TaskInputError(`Le worktree de la tâche ${task.id} a été supprimé : relance une nouvelle tâche.`);
     if (task.provider === 'freebuff') this.assertFreebuffReady();
     else this.assertProviderReady(providerFor(this.cfg, task.provider));
     if (opts.verify !== undefined) task.verify = opts.verify?.trim() || undefined;
+    this.assertNoDrift(task);
     if (opts.maxSteps) task.maxSteps = Math.max(3, Math.min(300, opts.maxSteps));
     if (reasoning && task.provider === 'freebuff') task.reasoning = reasoning;
     task.status = 'queued';
@@ -226,7 +227,10 @@ export class TaskManager extends EventEmitter {
   /** Attend la fin d'une tâche (ou l'expiration du délai) ; onProgress reçoit chaque mise à jour locale. */
   wait(id: string, timeoutMs: number, onProgress?: (t: Task) => void): Promise<Task> {
     const initial = this.mustGet(id);
-    if (!ACTIVE_STATUSES.has(initial.status) || timeoutMs <= 0) return Promise.resolve(initial);
+    id = initial.id;
+    // Un état terminal peut être publié juste avant la libération des verrous et le nettoyage.
+    const finished = (t: Task) => !ACTIVE_STATUSES.has(t.status) && !this.running.has(id);
+    if (finished(initial) || timeoutMs <= 0) return Promise.resolve(initial);
     return new Promise((resolve) => {
       let settled = false;
       const done = () => {
@@ -239,7 +243,7 @@ export class TaskManager extends EventEmitter {
       };
       const check = () => {
         const t = this.store.get(id);
-        if (!t || !ACTIVE_STATUSES.has(t.status)) done();
+        if (!t || finished(t)) done();
         else if (!this.running.has(id) && !isPidAlive(t.ownerPid)) {
           this.store.reapOrphans();
           done();
@@ -283,6 +287,20 @@ export class TaskManager extends EventEmitter {
   revert(id: string, force = false): { reverted: string[]; skipped: string[]; task: Task } {
     const task = this.mustGet(id);
     if (ACTIVE_STATUSES.has(task.status)) throw new TaskInputError(`La tâche ${task.id} est en cours : annule-la d'abord.`);
+    const lockFile = path.join(this.locksDir, `${this.workspaceKey(task.workspace)}.lock`);
+    try {
+      fs.writeFileSync(lockFile, JSON.stringify({ pid: process.pid, taskId: task.id }), { flag: 'wx' });
+    } catch {
+      throw new TaskInputError('Impossible de verrouiller ce dossier pour annuler la tâche. Vérifie les tâches en cours.');
+    }
+    try {
+      return this.revertLocked(task, force);
+    } finally {
+      fs.rmSync(lockFile, { force: true });
+    }
+  }
+
+  private revertLocked(task: Task, force: boolean) {
     if (task.worktree) {
       // Worktree jetable : annuler, c'est le supprimer (le dossier de l'utilisateur n'a jamais été touché).
       const reverted = task.files.map((f) => f.path);
@@ -320,6 +338,12 @@ export class TaskManager extends EventEmitter {
     }
     const auth = authStatus(this.cfg.freebuff.home);
     if (!auth.ok) throw new TaskInputError(auth.reason!);
+  }
+
+  private assertNoDrift(task: Task): void {
+    const journal = new Journal(this.store.dir(task.id), Workspace.open(task.workspace));
+    const drift = journal.drifted();
+    if (drift.length) throw new TaskInputError(`Reprise suspendue pour préserver les modifications externes de ${drift.slice(0, 5).join(', ')}. Crée une nouvelle tâche sur l’état actuel.`);
   }
 
   private assertProviderReady(p: ProviderConfig): void {
@@ -363,9 +387,14 @@ export class TaskManager extends EventEmitter {
     };
   }
 
+  private workspaceKey(root: string): string {
+    const canonical = fs.existsSync(root) ? fs.realpathSync.native(root) : path.resolve(root);
+    return createHash('sha1').update(process.platform === 'win32' ? canonical.toLowerCase() : canonical).digest('hex').slice(0, 16);
+  }
+
   /** Verrou d'écriture par dossier : un seul worker « code » à la fois, y compris entre processus. */
   private async acquireWorkspace(root: string, taskId: string, signal: AbortSignal): Promise<() => void> {
-    const key = createHash('sha1').update(process.platform === 'win32' ? root.toLowerCase() : root).digest('hex').slice(0, 16);
+    const key = this.workspaceKey(root);
     // 1) file d'attente locale
     const prev = this.wsChains.get(key) ?? Promise.resolve();
     let releaseLocal!: () => void;
@@ -382,6 +411,7 @@ export class TaskManager extends EventEmitter {
     }
     // 2) verrou fichier inter-processus
     const lockFile = path.join(this.locksDir, `${key}.lock`);
+    let unreadable = 0;
     for (;;) {
       if (signal.aborted) {
         releaseLocal();
@@ -390,14 +420,24 @@ export class TaskManager extends EventEmitter {
       try {
         fs.writeFileSync(lockFile, JSON.stringify({ pid: process.pid, taskId, workspace: root }), { flag: 'wx' });
         break;
-      } catch {
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
+          releaseLocal();
+          throw err;
+        }
         let holder: { pid?: number } = {};
         try {
           holder = JSON.parse(fs.readFileSync(lockFile, 'utf8')) as { pid?: number };
         } catch {
           /* lecture concurrente */
         }
-        if (!isPidAlive(holder.pid)) {
+        // Une lecture pendant la création du verrou peut être vide. Ne pas voler ce verrou.
+        unreadable = holder.pid ? 0 : unreadable + 1;
+        if (unreadable >= 3) {
+          releaseLocal();
+          throw new TaskInputError(`Verrou de dossier illisible. Vérifie les tâches actives et le fichier ${lockFile}.`);
+        }
+        if (holder.pid && !isPidAlive(holder.pid)) {
           fs.rmSync(lockFile, { force: true });
           continue;
         }
@@ -438,6 +478,7 @@ export class TaskManager extends EventEmitter {
       // Freebuff peut écrire même en lecture seule : on verrouille toujours son dossier.
       if (task.mode === 'code' || job.kind === 'freebuff') releaseWs = await this.acquireWorkspace(task.workspace, id, abort.signal);
       task = this.store.get(id)!;
+      if (task.runs > 1) this.assertNoDrift(task);
       task.status = 'running';
       task.startedAt = task.startedAt ?? new Date().toISOString();
       this.update(task);

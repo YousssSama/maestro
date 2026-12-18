@@ -23,6 +23,22 @@ async function env(brain: Brain, limits = {}) {
 }
 
 describe('TaskManager — bout en bout avec un faux fournisseur', () => {
+  it('suspend la reprise si le fichier a changé et refuse le revert sur un dossier verrouillé', async () => {
+    const { ws, manager } = await env((req) => turn(req) === 0
+      ? { tool_calls: [{ name: 'write_file', args: { path: 'a.txt', content: 'worker' } }] }
+      : { tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'OK' } }] });
+    const t = manager.start({ task: 'écris', workspace: ws });
+    await manager.wait(t.id, 10_000);
+    fs.writeFileSync(path.join(ws, 'a.txt'), 'humain');
+    expect(() => manager.continue(t.id, 'suite')).toThrow(/modifications externes/);
+    const other = manager.start({ task: 'écris', workspace: ws });
+    await new Promise<void>((resolve) => manager.on('update', () => {
+      if (manager.get(other.id)?.status === 'running') resolve();
+    }));
+    expect(() => manager.revert(t.id)).toThrow(/verrouiller/);
+    await manager.wait(other.id, 10_000);
+  });
+
   it('exécute, vérifie et rapporte une tâche réussie', async () => {
     const { ws, manager, mock, store } = await env((req) => {
       switch (turn(req)) {
