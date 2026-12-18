@@ -50,13 +50,25 @@ describe('Serveur MCP (processus réel, transport stdio)', () => {
     await close?.();
   });
 
-  it('expose les 7 outils', async () => {
+  it('expose les 8 outils', async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['delegate', 'task_cancel', 'task_continue', 'task_diff', 'task_list', 'task_revert', 'task_wait']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['delegate', 'maestro_capabilities', 'task_cancel', 'task_continue', 'task_diff', 'task_list', 'task_revert', 'task_wait']);
     const delegate = tools.find((t) => t.name === 'delegate')!;
     expect(Object.keys(delegate.inputSchema.properties ?? {})).toEqual(
       expect.arrayContaining(['task', 'workspace', 'verify', 'mode', 'context_files', 'wait_seconds']),
     );
+  });
+
+  it('annonce les capacités locales sans clé ni chemin privé', async () => {
+    const r = await client.callTool({ name: 'maestro_capabilities', arguments: {} });
+    expect(r.structuredContent).toMatchObject({
+      defaultProvider: 'custom', automaticProviderFallback: false,
+      features: { osSandbox: false }, freebuff: { maxConcurrent: 1 },
+      api: { freeSlotsThisProcess: expect.any(Number) },
+    });
+    expect(JSON.parse(textOf(r))).toEqual(r.structuredContent);
+    expect(textOf(r)).not.toContain('test-key');
+    expect(textOf(r)).not.toContain(JSON.stringify(home).slice(1, -1));
   });
 
   it('delegate → rapport → diff → revert', async () => {

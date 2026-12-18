@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { capabilities } from '../src/capabilities.js';
+import { ledgerFor } from '../src/freebuff/worker.js';
 import { formatReport } from '../src/report.js';
 import { TaskStore } from '../src/store.js';
 import { TaskManager } from '../src/tasks.js';
@@ -23,6 +25,28 @@ async function env(brain: Brain, limits = {}) {
 }
 
 describe('TaskManager — bout en bout avec un faux fournisseur', () => {
+  it('recalcule les places API, le verrou et le plafond local sans ouvrir de session distante', async () => {
+    const { ws, manager } = await env(() => ({ tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'OK' } }] }), { maxConcurrent: 1 });
+    const cfg = manager.cfg;
+    cfg.freebuff.sessionsPerDay = 1;
+    expect(capabilities(cfg).api.freeSlotsThisProcess).toBeNull();
+    expect(capabilities(cfg, manager).api.freeSlotsThisProcess).toBe(1);
+    const t = manager.start({ task: 'analyse', workspace: ws, mode: 'readonly' });
+    expect(capabilities(cfg, manager).api.freeSlotsThisProcess).toBe(0);
+    await manager.wait(t.id, 10_000);
+    expect(capabilities(cfg, manager).api.freeSlotsThisProcess).toBe(1);
+    const ledger = ledgerFor(cfg);
+    expect(fs.existsSync(ledger.file)).toBe(false);
+    ledger.begin(t.id);
+    expect(capabilities(cfg).freebuff.localSession.limitReached).toBe(false);
+    ledger.close();
+    fs.writeFileSync(path.join(cfg.home, 'locks', 'freebuff.lock'), JSON.stringify({ pid: process.pid, taskId: t.id }));
+    const fb = capabilities(cfg).freebuff;
+    expect(fb.busy).toBe(true);
+    expect(fb.localSession).toMatchObject({ dailyLimit: 1, usedToday: 1, limitReached: true });
+    expect(JSON.stringify(fb)).not.toContain(t.id);
+  });
+
   it('filtre verify avant le lancement et la reprise, y compris en lecture seule', async () => {
     const { ws, manager } = await env(() => ({ tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'OK' } }] }));
     const request = { task: 'analyse', workspace: ws };

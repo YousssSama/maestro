@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { capabilities } from './capabilities.js';
 import { configTemplate, loadConfig, maskKey, type MaestroConfig } from './config.js';
 import { startDashboard } from './dashboard.js';
 import { authStatus } from './freebuff/auth.js';
@@ -37,6 +38,7 @@ Commandes principales
   mcp                         Démarre le serveur MCP (stdio) — utilisé par Claude Code
   dashboard [--port N]        Ouvre le tableau de bord web local (défaut 4317)
   doctor                      Vérifie Freebuff (binaire, version, connexion, PTY) et le worker API
+  capabilities                Capacités locales et limites en JSON, sans session distante
   freebuff status             État Freebuff : version, connexion, file d'attente, sessions du jour
   freebuff models             Modèles proposés par Freebuff (menu /model, sans sélection ni tour)
   init                        Crée ~/.maestro/config.json (modèle commenté dans le README)
@@ -354,6 +356,11 @@ async function main(): Promise<number> {
     if (p.flags['no-dashboard']) cfg.dashboard.enabled = false;
     await runMcpServer(cfg);
     return -1; // reste actif
+  }
+
+  if (cmd === 'capabilities') {
+    process.stdout.write(`${JSON.stringify(capabilities(cfg), null, 2)}\n`);
+    return 0;
   }
 
   if (cmd === 'init') {

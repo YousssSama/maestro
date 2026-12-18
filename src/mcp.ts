@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { capabilities } from './capabilities.js';
 import { type MaestroConfig, PROVIDER_CHOICES } from './config.js';
 import { REASONING_CHOICES } from './freebuff/reasoning.js';
 import { startDashboard } from './dashboard.js';
@@ -75,6 +76,20 @@ export async function runMcpServer(cfg: MaestroConfig): Promise<void> {
     { name: 'maestro', version: VERSION },
     {
       instructions: `maestro délègue du travail de code à un worker (par défaut : ${workerLabel}) qui lit, écrit et exécute des commandes dans un dossier. Toi, tu restes l'orchestrateur : tu découpes, tu écris des briefs précis, tu fais vérifier par une commande, tu relis le rapport (et le diff si nécessaire), puis tu valides, corriges via task_continue ou annules via task_revert. Délègue ce qui est long à produire mais simple à vérifier ; garde pour toi ce qui est court mais subtil.${fbDefault ? ' Avec Freebuff : une seule tâche à la fois (file globale), 5 à 60 s par tour, sessions d\'une heure en nombre limité par jour ; si Freebuff est bloqué (connexion, quota), la tâche s\'arrête — passe provider:"deepseek" seulement si l\'utilisateur le veut.' : ''}`,
+    },
+  );
+
+  server.registerTool(
+    'maestro_capabilities',
+    {
+      title: 'Capacités et disponibilité locale de Maestro',
+      description: 'Fournisseur par défaut, modèles et niveaux connus, file Freebuff, fenêtre locale, places API de ce processus et protections. Sans session ni test distant.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () => {
+      const current = capabilities(cfg, manager);
+      return { ...text(JSON.stringify(current)), structuredContent: current };
     },
   );
 

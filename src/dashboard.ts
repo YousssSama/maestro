@@ -4,6 +4,7 @@ import path from 'node:path';
 import { readChangelog } from './changelog.js';
 import { readClaudeUsage } from './claudeusage.js';
 import type { MaestroConfig } from './config.js';
+import { capabilities } from './capabilities.js';
 import { authStatus } from './freebuff/auth.js';
 import { describeLedger } from './freebuff/ledger.js';
 import { readHolder } from './freebuff/lock.js';
@@ -58,6 +59,10 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
       }
 
       if (parts[0] !== 'api') return send(res, 404, { error: 'introuvable' });
+
+      if (req.method === 'GET' && url.pathname === '/api/capabilities') {
+        return send(res, 200, capabilities(o.cfg, o.manager));
+      }
 
       if (req.method === 'GET' && url.pathname === '/api/claude-usage') {
         // Limites Claude (5 h, semaine) relevées par la barre d'état de Claude Code (dist/statusline.js).

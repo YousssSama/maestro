@@ -62,7 +62,9 @@ function isLocalUrl(url: string): boolean {
   }
 }
 
-// ---------------------------------------------------------------------------
+export function needsApiKey(p: ProviderConfig): boolean {
+  return !p.apiKey && Boolean(p.apiKeyEnv) && !isLocalUrl(p.baseUrl);
+}
 
 interface Slot {
   release: () => void;
@@ -87,6 +89,10 @@ export class TaskManager extends EventEmitter {
   }
 
   // ---- API publique ------------------------------------------------------
+
+  get availableApiSlots(): number {
+    return Math.max(0, this.cfg.limits.maxConcurrent - this.active);
+  }
 
   start(input: DelegateInput): Task {
     if (!input.task?.trim()) throw new TaskInputError('Le brief (task) est vide.');
@@ -369,7 +375,7 @@ export class TaskManager extends EventEmitter {
   }
 
   private assertProviderReady(p: ProviderConfig): void {
-    if (!p.apiKey && p.apiKeyEnv && !isLocalUrl(p.baseUrl)) {
+    if (needsApiKey(p)) {
       throw new TaskInputError(
         `Aucune clé API pour le fournisseur "${p.name}". Définis la variable ${p.apiKeyEnv} (ou "apiKey" dans ${this.cfg.configFile}), puis relance le serveur MCP. Diagnostic : maestro doctor`,
       );

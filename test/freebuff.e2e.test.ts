@@ -74,6 +74,9 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(await (await fetch(url + '/api/tasks/' + t.id + '/screen')).text()).not.toMatch(/abcdefghijklmnop/);
     cfg.freebuff.debugScreen = false;
     expect((await fetch(url + '/api/tasks/' + t.id + '/screen')).status).toBe(404);
+    expect(await (await fetch(url + '/api/capabilities')).json()).toMatchObject({
+      freebuff: { credentialsFilePresent: true, busy: false, debugScreen: false, localSession: { usedToday: 1 } },
+    });
   }, 60_000);
 
   it('tour complet : fichiers, vérification, réponse, diff puis revert', async () => {
