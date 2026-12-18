@@ -13,7 +13,12 @@ worker, qui corrige. Opus ne reçoit qu'un rapport compact, qu'il valide, fait c
 
 > Le nom : Opus dirige comme un chef d'orchestre, le worker exécute comme les musiciens.
 
-![Tableau de bord maestro — rapport d'une tâche](docs/dashboard-rapport.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tableau-de-bord-sombre.png">
+  <img alt="Tableau de bord maestro : liste des tâches, activité en direct d'une tâche Freebuff, limites Claude et session Freebuff dans l'en-tête" src="docs/images/tableau-de-bord-clair.png">
+</picture>
+
+<sub>Le tableau de bord (données de démonstration) : les tâches déléguées, l'activité de Freebuff en direct, la session Freebuff, tes limites Claude et les nouveautés.</sub>
 
 ---
 
@@ -318,7 +323,22 @@ Le serveur MCP démarre le tableau de bord sur **http://127.0.0.1:4317** (ou `no
 
 C'est la **surface de supervision** : en cas de doute sur ce que fait Freebuff, annule la tâche.
 
-![Diff d'une tâche](docs/dashboard-diff.png)
+<table>
+  <tr>
+    <td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/rapport-sombre.png">
+  <img alt="Onglet Rapport : réponse de Freebuff, fichiers modifiés, vérification" src="docs/images/rapport-clair.png">
+</picture></td>
+    <td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/diff-sombre.png">
+  <img alt="Onglet Diff : modifications d'une tâche, en couleur" src="docs/images/diff-clair.png">
+</picture></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Rapport : réponse du worker, fichiers modifiés, vérification</sub></td>
+    <td align="center"><sub>Diff coloré, fichier par fichier</sub></td>
+  </tr>
+</table>
 
 ```text
 maestro run "<brief>" [-w dossier] [--verify "npm test"] [--provider freebuff|deepseek|…] [--worktree]
@@ -493,6 +513,11 @@ change quelque chose pour l'utilisateur, ajoute une ligne sous la date du jour (
 
 Une phrase courte, sans jargon, sur ce que l'utilisateur voit ou peut faire. Rien pour un changement purement
 interne (refactorisation, tests, typage). `npm test` vérifie le format.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/nouveautes-sombre.png">
+  <img alt="Onglet Nouveautés : changements récents, étiquetés Nouveau, Amélioré, Corrigé" src="docs/images/nouveautes-clair.png" width="760">
+</picture>
 
 ## 13. Limites connues
 
