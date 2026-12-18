@@ -1,0 +1,1076 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Audit de Maestro 0.2.0 et Freebuff</title>
+<style>*{box-sizing:border-box}
+:root{--ink:#172b3b;--soft:#516676;--line:#d9e3e5;--green:#00675a;--blue:#184661;--paper:#fff;--bg:#f4f7f7;--mono:Consolas,ui-monospace,monospace}
+body{margin:0;color:var(--ink);font:16px/1.57 "Segoe UI",system-ui,sans-serif;background:var(--bg)}
+a{color:var(--green);text-underline-offset:3px}a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #148c99;outline-offset:3px}
+code,.number{font:0.91em/1.45 var(--mono);background:#edf2f4;padding:.1em .3em;border-radius:4px;overflow-wrap:anywhere}
+main{max-width:1450px;margin:auto;display:grid;grid-template-columns:252px minmax(0,1fr);gap:38px;padding:24px 4vw 65px}
+nav{position:sticky;top:14px;max-height:calc(100vh - 28px);overflow:auto;align-self:start;padding:8px 8px 18px 0}
+.brand{font-size:26px;font-weight:760;letter-spacing:-.05em;display:flex;align-items:center;gap:10px;margin-bottom:20px}
+.logo{flex:none;background:var(--green);padding:6px;border-radius:10px;width:36px;height:36px}
+nav a{display:flex;gap:9px;color:#334e5f;padding:6px 9px;border-radius:6px;text-decoration:none;font-size:14px;line-height:1.35;align-items:baseline}
+nav a b{font:12px var(--mono);color:#516c76}nav a:hover,nav a.active{background:#dcece8;color:#005647}
+.navgroup,.eyebrow,label{font-size:11px;letter-spacing:.13em;text-transform:uppercase;font-weight:700;color:var(--soft)}
+.navgroup{padding:18px 8px 5px}
+article{min-width:0}section{scroll-margin:20px}
+.hero{background:#12384b;color:white;padding:30px 34px;border-radius:16px}
+.hero .eyebrow{color:#97e1d1}h1{font-size:clamp(29px,4.2vw,53px);line-height:1.12;letter-spacing:-.04em;margin:8px 0 10px}
+.hero p{margin:0 0 20px;font-size:14px;color:#d4e5e9}.hero code{color:inherit;background:#21495d}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:22px}
+.metric{border-left:2px solid #9de7d1;padding-left:13px;font-size:14px;line-height:1.25;color:#e3edf1}
+.metric b{display:block;color:white;font-size:32px;line-height:1.3;font-variant-numeric:tabular-nums}.metric:nth-of-type(2){border-color:#f5c984}.metric:nth-of-type(3){border-color:#ff9e93}.metric:nth-of-type(4){border-color:#a9c5e1}
+h2{font-size:clamp(22px,2.4vw,31px);letter-spacing:-.03em;line-height:1.24;margin:0 0 16px}
+h3{font-size:21px;line-height:1.35;margin:30px 0 12px}
+.level2,.intro,#lookup{background:var(--paper);border:1px solid var(--line);border-radius:14px;margin-top:20px;padding:clamp(15px,2.45vw,32px)}
+.level2>p:last-child,.intro p:last-child{margin-bottom:0}
+p,li{overflow-wrap:anywhere}li{margin-bottom:12px}
+.level2>p:last-child:has(a){font-size:14px}
+.table{max-width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:9px;margin:17px 0 20px}
+table{width:100%;border-collapse:collapse;font-size:14.5px;line-height:1.47}
+th,td{text-align:left;padding:12px 14px;vertical-align:top;overflow-wrap:anywhere}
+th{background:#e8eff1;color:#294654;font-size:13px;}
+td{border-top:1px solid #e3eaec}
+tbody tr:nth-child(even){background:#f8fafb}
+tbody tr:hover{background:#eef6f4}
+td:first-child{width:27%;font-weight:600}td:nth-child(2):has(span.badge){width:114px}
+.level3 td:first-child{width:48px;color:var(--green);font:600 14px var(--mono)}
+.level3 td:nth-child(2){width:32%}
+.badge{white-space:nowrap;display:inline-block;font-size:12px;font-weight:700;padding:3px 9px;border-radius:5px}
+.ok{background:#d9f3ea;color:#075e48}.part{background:#fff0d6;color:#825109}.no{background:#ffe5e1;color:#9c3327}.unknown{background:#e5edf8;color:#2c5077}
+.verdict{font-size:15px;color:var(--blue);border-left:3px solid #dfaa43;padding:6px 12px;background:#fffbf2}.verdict.missing{border-color:#db746b;background:#ffefeb}
+#lookup{margin-top:16px}#lookup h2{font-size:21px}#lookup p{margin:7px 0;font-size:14px;color:var(--soft)}
+.filters{display:grid;grid-template-columns:minmax(150px,1fr) 210px auto;gap:10px;align-items:end}
+input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;background:#fff;color:var(--ink);border:1px solid #9ab2bc;border-radius:7px;padding:8px 10px;min-height:40px;width:100%;margin-top:5px}button{background:var(--green);color:white;cursor:pointer;border-color:var(--green);padding-inline:16px}
+#results:empty{display:none}#results a{display:block;font-size:12px;font-weight:500;margin-bottom:5px}
+@media(max-width:980px){main{grid-template-columns:minmax(0,1fr);gap:12px;padding:10px 3vw 45px}nav{position:static;max-height:none;display:flex;gap:6px;overflow:auto;align-items:center}nav a{white-space:nowrap;border:1px solid var(--line);background:white;min-height:35px}.navgroup,.brand{display:none}.hero{padding:24px}}
+@media(max-width:620px){.metrics{grid-template-columns:repeat(2,1fr);gap:12px}.filters{grid-template-columns:1fr}table{min-width:580px}.table{overflow-x:auto}body{font-size:15px}.hero{padding:20px}td,th{padding:10px}.intro td:first-child{width:22%}}
+@media print{body{background:white;color:black;font-size:10pt}main{display:block;padding:0}nav,#lookup{display:none}.level2,.intro,.hero{background:white;color:black;padding:0;border:0}.hero p,.hero .eyebrow,.metric b,.metric{color:black}h2,h3,thead{break-after:avoid}.table{overflow:visible;border:none}table{font-size:9pt;min-width:0}td,th{padding:5px}tr{break-inside:avoid}a{color:inherit}h1{font-size:27pt}.level2{margin-top:26pt}thead{display:table-header-group}}</style></head>
+<body id="top"><main>
+<nav aria-label="Sommaire"><div class="brand"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 24V8l10 10L26 8v16" fill="none" stroke="#fff" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/></svg> maestro</div><a href="#top">Vue d’ensemble</a><a href="#lookup">Filtrer les contrôles</a><div class="navgroup">Spécification</div><a href="#c1"><b>01</b>Parallélisme</a><a href="#c2"><b>02</b>Blocage et reprise</a><a href="#c3"><b>03</b>Lots sans surveillance</a><a href="#c4"><b>04</b>Événements et flux</a><a href="#c5"><b>05</b>Sous-agents</a><a href="#c6"><b>06</b>MCP par tâche</a><a href="#c7"><b>07</b>Usage</a><a href="#c8"><b>08</b>Annulation</a><a href="#c9"><b>09</b>Codes de sortie</a><a href="#c10"><b>10</b>Qualification</a><a href="#c11"><b>11</b>Tests et livrables</a><div class="navgroup">Recommandations</div><a href="#c12"><b>12</b>Publicités et interface</a><a href="#c13"><b>13</b>Hypothèses</a><a href="#c14"><b>14</b>30 améliorations</a><a href="#c15"><b>15</b>Ordre de réalisation</a></nav>
+<article>
+<header class="hero"><div class="eyebrow">Audit du 18 décembre 2026 · v0.2.0</div><h1>Maestro et Freebuff</h1>
+<p>Windows · branche main · base Git <code>63742dd</code> et modifications locales</p>
+<div class="metrics"><div class="metric"><b>11</b>Présents</div><div class="metric"><b>31</b>Partiels</div><div class="metric"><b>35</b>Absents</div><div class="metric"><b>1</b>À confirmer</div></div></header>
+<section id="lookup"><h2>Explorer les 78 contrôles</h2>
+<div class="filters"><label>Rechercher<input id="query" type="search" placeholder="Ex. MCP, écran, annulation…"></label>
+<label>État<select id="state"><option value="">Tous les états</option><option>Présent</option><option>Partiel</option><option>Absent</option><option>À confirmer</option></select></label>
+<button id="clear" type="button">Réinitialiser</button></div><p role="status" id="info"></p><div id="results" class="table"></div></section>
+<div class="intro"><h2>Bilan des 11 chapitres</h2>
+<p><strong>Décision recommandée.</strong> Protéger les fichiers et fiabiliser le bilan d’une tâche avant d’augmenter le nombre de workers. Le défaut le plus trompeur est une tâche bloquée qui laisse un fichier sur disque tout en annonçant zéro modification.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Résultat</th>
+<th>Ce que cela signifie</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0 sur 11 entièrement validés</td>
+<td>Chaque chapitre du complément a au moins un critère d’acceptation manquant. Ce comptage ne mesure pas un pourcentage d’avancement.</td>
+</tr>
+<tr>
+<td>8 partiels</td>
+<td>Blocage, événements, MCP par tâche, usage, annulation, codes de sortie, qualification et livrables. Pour le MCP par tâche, seul le drapeau de confiance est déjà transmis.</td>
+</tr>
+<tr>
+<td>3 absents comme fonctionnalités</td>
+<td>Pool Freebuff, exécution de lots sans surveillance et arbre des sous-agents. Des briques existent pour les deux premiers.</td>
+</tr>
+<tr>
+<td>81 réussis, 1 ignoré</td>
+<td>Compilation réussie et suite locale verte en 112,12 s. Le test réel avec le compte Freebuff est resté désactivé.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Périmètre.</strong> Le texte fourni sert de grille de vérification. Les tableaux des chapitres 1 à 10 détaillent <strong>78 contrôles</strong>. J’en compte 11 présents, 31 partiels, 35 absents et 1 à confirmer. Ce découpage distingue les 18 types d’événements et les 6 codes de sortie. Le chapitre 11 traite les livrables à part. Les hypothèses sur les serveurs et les quotas de Freebuff restent à confirmer. Aucune session Freebuff réelle n’a été lancée. L’audit porte sur l’existant, sans modification du code applicatif.</p>
+<p><strong>Ce qui fonctionne déjà.</strong> <a href="../skills/maestro/SKILL.md#L8">Claude reçoit des consignes de délégation</a>, <a href="../src/mcp.ts#L74">sept outils MCP</a> pilotent les tâches, Maestro peut exécuter <code>verify</code>, renvoyer les erreurs à Freebuff jusqu’à trois fois par défaut, poursuivre une conversation, comparer les fichiers, créer un worktree et présenter le rapport dans un tableau local. Le <a href="../README.md#L3">README</a> et le skill indiquent désormais Freebuff par défaut. Maestro utilise le modèle choisi dans Freebuff ou celui explicitement demandé. Le réglage de réflexion « auto » sélectionne le niveau le plus élevé répertorié pour le modèle, ce qui peut allonger les tâches simples. <code>provider=deepseek</code> sélectionne le worker API distinct. La délégation et la relecture par Opus sont des consignes, sans approbation obligatoire de chaque action.</p>
+</div>
+<section class="level2" id="c1">
+<h2>1. Parallélisme</h2>
+<p class="verdict missing"><strong>Absent · le test actuel impose la sérialisation des deux dossiers.</strong></p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Exigence</th>
+<th>État</th>
+<th>Comportement observé</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Pool de 1 à 4, défaut 2</td>
+<td><span class="badge no">Absent</span></td>
+<td>Un seul pseudo-terminal Freebuff à la fois pour les processus partageant le répertoire Maestro. <code>MAESTRO_MAX_CONCURRENT</code> règle la branche API.</td>
+</tr>
+<tr>
+<td>Un profil par worker et initialisation depuis Manicode</td>
+<td><span class="badge no">Absent</span></td>
+<td>Une seule configuration <code>freebuff.home</code>. Le code ne crée pas de profils indépendants.</td>
+</tr>
+<tr>
+<td>Dossier de travail par tâche</td>
+<td><span class="badge ok">Présent</span></td>
+<td>Le lanceur passe <code>--cwd</code>. L’option <code>worktree</code> crée un espace Git séparé. Aucun mécanisme n’impose un chemin unique pour toutes les tâches.</td>
+</tr>
+<tr>
+<td>File distribuée, une tâche par worker libre</td>
+<td><span class="badge no">Absent</span></td>
+<td>Une file en mémoire et un verrou fichier commun. Les tâches en attente ne sont pas redistribuées après un crash.</td>
+</tr>
+<tr>
+<td>Retrait d’un worker bloqué</td>
+<td><span class="badge no">Absent</span></td>
+<td>Le verrou est libéré en fin de passe. Aucun inventaire de workers ni mise à l’écart d’un worker défaillant.</td>
+</tr>
+<tr>
+<td><code>maestro status</code> consolidé</td>
+<td><span class="badge part">Partiel</span></td>
+<td><code>maestro freebuff status</code> montre le détenteur, la version et les sessions. <code>maestro tasks</code> liste les tâches. <code>maestro status</code> seul a renvoyé le code 1.</td>
+</tr>
+<tr>
+<td>N workers consomment N sessions</td>
+<td><span class="badge unknown">À confirmer</span></td>
+<td>Le code relu à 16 h 16 conserve des fenêtres de 60 minutes. Le plafond local est désormais désactivé par défaut (sessionsPerDay = 0). Le quota du compte et la règle de consommation parallèle ne se déduisent pas du compteur.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Point à corriger dans la spécification.</strong> Le verrou de Maestro se situe dans <code>MAESTRO_HOME/locks/freebuff.lock</code>. <code>MAESTRO_FREEBUFF_HOME</code> indique à Maestro où chercher le binaire, les conversations et les réglages. Le faux binaire des tests lit explicitement cette variable. Rien ici ne prouve que le binaire officiel respecte la même variable ni que plusieurs sessions CLI restent autorisées pour un compte. Deux projets appelés <code>app</code> dans deux répertoires parents différents partagent la même racine de conversations calculée par Maestro. Les identifiants de conversation peuvent différer.</p>
+<p><strong>Acceptation manquante.</strong> Tester le chevauchement effectif des deux exécutions, deux projets de même nom, la séparation des fichiers et des conversations, le retrait d’un worker bloqué et l’absence de conflit sur les réglages. La demande « tous les tests restent verts » exige de conserver le scénario série avec une capacité de 1 et de tester la capacité de 2 séparément.</p>
+<p><a href="../src/tasks.ts#L429">Ordonnancement</a> · <a href="../src/freebuff/lock.ts#L47">Verrou</a> · <a href="../src/config.ts#L232">Réglages</a> · <a href="../src/freebuff/resolve.ts#L33">Chemins de conversation</a> · <a href="../test/freebuff.e2e.test.ts#L174">Test actuel</a></p>
+</section>
+<section class="level2" id="c2">
+<h2>2. État bloqué et reprise</h2>
+<p class="verdict"><strong>Partiel · les cas connus sont gérés, la couverture des interventions humaines reste incomplète.</strong></p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Exigence</th>
+<th>État</th>
+<th>Comportement observé</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Statut <code>blocked</code> distinct de <code>failed</code> et <code>cancelled</code></td>
+<td><span class="badge ok">Présent</span></td>
+<td>Statut persistant, motif lisible, affichage dans les tâches, le rapport et le tableau de bord.</td>
+</tr>
+<tr>
+<td>Capture d’écran et notification</td>
+<td><span class="badge part">Partiel</span></td>
+<td><code>screen.txt</code> conserve le dernier rendu texte. Aucun historique figé par incident ni notification externe. Un blocage avant lancement n’a pas d’écran.</td>
+</tr>
+<tr>
+<td>Parquer, fermer le terminal et libérer la file</td>
+<td><span class="badge part">Partiel</span></td>
+<td>Fermeture de session et libération du verrou dans les blocs de nettoyage. Les tâches suivantes peuvent avancer en série. Pas de réservation de session pour une reprise.</td>
+</tr>
+<tr>
+<td>Aucun blocage transformé en échec</td>
+<td><span class="badge part">Partiel</span></td>
+<td>Un état reconnu débouche sur <code>blocked</code>. Un écran inconnu en cours de tour peut finir en délai dépassé et en <code>failed</code>. Une fois bloquée, la tâche est inactive.</td>
+</tr>
+<tr>
+<td>Connexion demandée, reprise d’une autre session</td>
+<td><span class="badge ok">Présent</span></td>
+<td>Détection de plusieurs libellés de connexion et de « Take over ». Sont aussi gérés le manque d’heures, la limite de sessions, la confirmation de dépense et la session libérée.</td>
+</tr>
+<tr>
+<td>Authentification expirée en plein tour</td>
+<td><span class="badge part">Partiel</span></td>
+<td>L’écran doit correspondre à un motif connu. Le journal <code>auth_missing</code> est exploité au démarrage. L’absence de fichier d’authentification peut provoquer un refus avant création de la tâche.</td>
+</tr>
+<tr>
+<td>Vérification humaine, avertissement de compte, mise à jour forcée</td>
+<td><span class="badge no">Absent</span></td>
+<td>Pas de catégories dédiées. Des phrases de contrôle représentatives sont classées <code>unknown</code>.</td>
+</tr>
+<tr>
+<td><code>task_resume</code> dans la même session</td>
+<td><span class="badge no">Absent</span></td>
+<td><code>task_continue</code> accepte un nouveau message et peut réutiliser un chat connu via <code>--continue</code>. Le chat, le processus et la fenêtre de quota sont trois choses distinctes. Si aucun tour n’a été compté, le brief initial peut être renvoyé.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Acceptation manquante.</strong> Reproduire une expiration après le premier changement de fichier, conserver l’incident et son écran expurgé, laisser partir une autre tâche puis reprendre explicitement sans répéter une écriture déjà effectuée.</p>
+<p><a href="../src/store.ts#L9">États</a> · <a href="../src/freebuff/screen.ts#L20">Écrans</a> · <a href="../src/tasks.ts#L314">Démarrage</a> · <a href="../src/freebuff/session.ts#L254">Tour</a> · <a href="../src/tasks.ts#L171">Reprise actuelle</a> · <a href="../src/freebuff/worker.ts#L287">Nettoyage</a></p>
+</section>
+<section class="level2" id="c3">
+<h2>3. Exécution de lots sans surveillance</h2>
+<p class="verdict missing"><strong>Absent · la ligne de commande pilote une seule tâche par appel.</strong></p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Exigence</th>
+<th>État</th>
+<th>Comportement observé</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--unattended</code>, lot de tâches et fin de file</td>
+<td><span class="badge no">Absent</span></td>
+<td><code>run</code> reçoit un brief et attend sa tâche. Les options inconnues peuvent être ignorées ou absorber l’argument suivant.</td>
+</tr>
+<tr>
+<td>Reprise toutes les 60 s et plafond configurable</td>
+<td><span class="badge no">Absent</span></td>
+<td>Les corrections après échec de <code>verify</code> ne relancent pas un blocage.</td>
+</tr>
+<tr>
+<td>Notification de blocage sur le tableau</td>
+<td><span class="badge part">Partiel</span></td>
+<td>État et motif visibles, filtre de problèmes. Aucun mécanisme d’acquittement ni alerte active dédiée.</td>
+</tr>
+<tr>
+<td><code>MAESTRO_WEBHOOK_URL</code> et POST JSON</td>
+<td><span class="badge no">Absent</span></td>
+<td>Aucun envoi de tâche, raison et horodatage vers un webhook.</td>
+</tr>
+<tr>
+<td>Rapport final et code 2 si une tâche est bloquée</td>
+<td><span class="badge no">Absent</span></td>
+<td>Historique global et rapports individuels uniquement. Aucun agrégat de lot ni règle de priorité des sorties.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Acceptation manquante.</strong> Un lot avec quatre réussites et un blocage doit se terminer, produire les cinq résultats et rendre 2. Définir aussi le cas où une tâche échoue en plus du blocage, et le traitement de <code>interrupted</code>. Une vérification humaine ou une confirmation de dépense doit rester à la main de l’utilisateur. Pour un lot autonome, privilégier un fournisseur dont l’API prend en charge cet usage.</p>
+<p><a href="../src/cli.ts#L73">Analyse des options</a> · <a href="../src/cli.ts#L384">Commande run</a> · <a href="../src/report.ts#L120">Rapports existants</a> · <a href="../assets/dashboard.html#L342">Tableau</a></p>
+</section>
+<section class="level2" id="c4">
+<h2>4. Événements structurés et diffusion</h2>
+<p class="verdict"><strong>Partiel · des journaux locaux existent. Aucun des 18 types demandés n’est fourni avec le contrat complet.</strong></p>
+<p><code>log.jsonl</code> est lu à partir d’un décalage et les lignes partielles sont conservées. <code>chat-messages.json</code> est relu en entier avant l’envoi puis à la fin du tour, avec quelques tentatives si la réponse tarde. Les appels d’outils Freebuff sont généralement publiés après le tour. L’heure de leur publication ne mesure donc pas l’heure réelle d’exécution.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Type demandé</th>
+<th>État</th>
+<th>Équivalent actuel ou écart</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>message.delta</code></td>
+<td><span class="badge no">Absent</span></td>
+<td>Aucun fragment de réponse transmis en continu.</td>
+</tr>
+<tr>
+<td><code>message.completed</code></td>
+<td><span class="badge part">Partiel</span></td>
+<td>Événement <code>assistant</code> avec texte raccourci et résumé dans la tâche.</td>
+</tr>
+<tr>
+<td><code>reasoning.summary</code></td>
+<td><span class="badge no">Absent</span></td>
+<td>Le niveau de réflexion est désormais réglable par tâche MCP. Le transcript exclut les blocs de raisonnement. Accepter uniquement un résumé explicitement fourni pour affichage.</td>
+</tr>
+<tr>
+<td><code>tool.started</code></td>
+<td><span class="badge part">Partiel</span></td>
+<td><code>tool_call</code> reconstruit après le tour, sans heure de début garantie.</td>
+</tr>
+<tr>
+<td><code>tool.completed</code></td>
+<td><span class="badge part">Partiel</span></td>
+<td><code>tool_result</code> avec aperçu. Le chemin Freebuff attribue systématiquement <code>ok: true</code>.</td>
+</tr>
+<tr>
+<td><code>tool.failed</code></td>
+<td><span class="badge no">Absent</span></td>
+<td>Pas d’échec fiable par outil Freebuff. Un échec général d’agent est différent.</td>
+</tr>
+<tr>
+<td><code>subagent.started</code></td>
+<td><span class="badge no">Absent</span></td>
+<td>Les étapes avec nom d’agent ne prouvent pas la création d’un enfant.</td>
+</tr>
+<tr>
+<td><code>subagent.completed</code></td>
+<td><span class="badge no">Absent</span></td>
+<td>Aucune fin corrélée à un identifiant enfant.</td>
+</tr>
+<tr>
+<td><code>file.read</code></td>
+<td><span class="badge no">Absent</span></td>
+<td>Un outil de lecture peut apparaître comme appel générique.</td>
+</tr>
+<tr>
+<td><code>file.created</code></td>
+<td><span class="badge part">Partiel</span></td>
+<td>État <code>created</code> déduit des instantanés.</td>
+</tr>
+<tr>
+<td><code>file.modified</code></td>
+<td><span class="badge part">Partiel</span></td>
+<td>État <code>modified</code> et quelques écritures reconnues dans le journal.</td>
+</tr>
+<tr>
+<td><code>file.deleted</code></td>
+<td><span class="badge part">Partiel</span></td>
+<td>État <code>deleted</code> déduit des instantanés.</td>
+</tr>
+<tr>
+<td><code>file.diff</code></td>
+<td><span class="badge part">Partiel</span></td>
+<td>Diff calculable à la demande en CLI, MCP et HTTP.</td>
+</tr>
+<tr>
+<td><code>turn.started</code></td>
+<td><span class="badge part">Partiel</span></td>
+<td><code>turn_start</code> émis avant la confirmation d’envoi.</td>
+</tr>
+<tr>
+<td><code>turn.finished</code></td>
+<td><span class="badge part">Partiel</span></td>
+<td><code>turn_end</code> peut manquer lorsqu’une exception interrompt le tour.</td>
+</tr>
+<tr>
+<td><code>blocked</code></td>
+<td><span class="badge part">Partiel</span></td>
+<td>Statut générique et raison. Pas d’événement d’incident dédié.</td>
+</tr>
+<tr>
+<td><code>usage.updated</code></td>
+<td><span class="badge part">Partiel</span></td>
+<td>Des mesures existent par tour, sans événement unifié ni provenance.</td>
+</tr>
+<tr>
+<td><code>error</code></td>
+<td><span class="badge part">Partiel</span></td>
+<td>Certaines erreurs deviennent un statut. Les enregistrements illisibles sont souvent ignorés.</td>
+</tr>
+</tbody>
+</table></div>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Contrat</th>
+<th>État</th>
+<th>Ce qui reste à faire</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Identifiant, séquence, horodatage, session, tâche, agent, parent, modèle, type, données, origine</td>
+<td><span class="badge part">Partiel</span></td>
+<td><code>events.jsonl</code> conserve <code>t</code>, <code>type</code> et des champs variables. Le dossier identifie la tâche. L’identifiant d’un outil ne remplace pas l’identifiant d’événement.</td>
+</tr>
+<tr>
+<td>SSE <code>GET /tasks/{id}/stream</code></td>
+<td><span class="badge no">Absent</span></td>
+<td>L’interface interroge périodiquement <code>/api/tasks/{id}</code>, limité aux 600 derniers événements retournés.</td>
+</tr>
+<tr>
+<td>WebSocket <code>/v1/stream</code></td>
+<td><span class="badge no">Absent</span></td>
+<td>Pas de serveur de flux WebSocket dans le tableau.</td>
+</tr>
+<tr>
+<td>Conservation et reprise par <code>Last-Event-ID</code></td>
+<td><span class="badge part">Partiel</span></td>
+<td>Conservation locale présente. Aucun curseur de reprise, dédoublonnage ou test de reconnexion.</td>
+</tr>
+<tr>
+<td>Fidélité des sources et erreurs</td>
+<td><span class="badge part">Partiel</span></td>
+<td>Les entrées invalides peuvent disparaître. Un outil sans identifiant reçoit un index. Le succès systématique des outils et les crédits manquants ramenés à zéro masquent l’incertitude.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Écart dans le texte fourni.</strong> Les origines <code>transcript</code> et <code>log</code> ne suffisent pas pour un diff calculé sur disque, un blocage vu à l’écran ou un événement de l’ordonnanceur. Distinguer aussi les sources <code>snapshot</code>, <code>screen</code> et <code>maestro</code>. En cas de JSON illisible, conserver un diagnostic borné, sa position et une référence locale. Éviter la diffusion de données brutes potentiellement sensibles par défaut.</p>
+<p><strong>Acceptation manquante.</strong> Rejouer les fichiers de test, couper le flux après un identifiant connu, reprendre et comparer les séquences ainsi que les données. Tester aussi UTF-8 coupé entre deux lectures, fichier tronqué, doublons et bloc inconnu.</p>
+<p><a href="../src/freebuff/turn.ts#L42">Journal Freebuff</a> · <a href="../src/freebuff/transcript.ts#L41">Lecture du transcript</a> · <a href="../src/freebuff/worker.ts#L221">Conversion des outils</a> · <a href="../src/store.ts#L182">Persistance</a> · <a href="../src/dashboard.ts#L118">HTTP</a> · <a href="../assets/dashboard.html#L443">Actualisation</a></p>
+</section>
+<section class="level2" id="c5">
+<h2>5. Sous-agents</h2>
+<p class="verdict missing"><strong>Absent · le tableau présente une suite d’étapes sans hiérarchie.</strong></p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Exigence</th>
+<th>État</th>
+<th>Écart</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Parsing de blocs enfants et relations parent/enfant</td>
+<td><span class="badge no">Absent</span></td>
+<td>Le transcript traite les messages IA et les blocs de texte ou d’outils. Le nom lu sur certaines lignes de log est insuffisant pour relier deux instances.</td>
+</tr>
+<tr>
+<td><code>GET /tasks/{id}/agents</code> et <code>GET /agents/{id}</code></td>
+<td><span class="badge no">Absent</span></td>
+<td>Aucune route d’agent, y compris sous le préfixe actuel <code>/api</code>.</td>
+</tr>
+<tr>
+<td>Arbre du tableau avec modèle et état</td>
+<td><span class="badge no">Absent</span></td>
+<td>Aucun stockage de nœuds, de modèle par enfant ni de durée par branche.</td>
+</tr>
+<tr>
+<td>Usage cumulé et test de filiation</td>
+<td><span class="badge no">Absent</span></td>
+<td>Aucun décompte de sous-agents, règle de dédoublonnage ou exemple exploitable d’un arbre dans les fixtures inspectées.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Acceptation manquante.</strong> Obtenir une trace anonymisée qui contient réellement un enfant identifiable, puis tester deux enfants du même modèle, leur fin et leur usage. Si la source ne fournit pas le parent, afficher la relation comme inconnue.</p>
+<p><a href="../src/freebuff/transcript.ts#L69">Analyse des blocs</a> · <a href="../src/freebuff/turn.ts#L61">Étapes d’agent</a> · <a href="../src/dashboard.ts#L59">Routes</a></p>
+</section>
+<section class="level2" id="c6">
+<h2>6. MCP par tâche</h2>
+<p class="verdict"><strong>Partiel · seul <code>--trust-agents</code> est déjà passé au lancement.</strong></p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Exigence</th>
+<th>État</th>
+<th>Écart</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--trust-agents</code></td>
+<td><span class="badge ok">Présent</span></td>
+<td>Passé systématiquement. Son effet sur chaque invite du binaire officiel reste à vérifier.</td>
+</tr>
+<tr>
+<td>Configuration de serveurs MCP dans le brief de tâche</td>
+<td><span class="badge no">Absent</span></td>
+<td>Les paramètres de <code>delegate</code> ne transportent aucune liste de serveurs.</td>
+</tr>
+<tr>
+<td>Sauvegarde et écriture de <code>.codebuff/mcp.json</code></td>
+<td><span class="badge no">Absent</span></td>
+<td>Le serveur MCP de Maestro sert à Claude. Sa configuration ne configure pas les outils de Freebuff.</td>
+</tr>
+<tr>
+<td>Validation JSON et erreur du parseur en <code>failed</code></td>
+<td><span class="badge no">Absent</span></td>
+<td>Aucun contrat de validation pour ce fichier ni pour les commandes de démarrage des serveurs.</td>
+</tr>
+<tr>
+<td>Restauration exacte en fin de tour, erreur et annulation</td>
+<td><span class="badge no">Absent</span></td>
+<td>La fonction comparable concerne les clés du modèle et du niveau de réflexion dans <code>settings.json</code>.</td>
+</tr>
+<tr>
+<td>Serveur de test visible, restauration vérifiée</td>
+<td><span class="badge no">Absent</span></td>
+<td>Aucun test d’injection et de restauration par tâche.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Acceptation manquante.</strong> Valider le chemin et le moment de chargement sur la version visée, y compris lors des corrections qui réutilisent le même processus. Tester un fichier initialement absent, présent ou invalide, une modification concurrente et un arrêt brutal. Contrôler les serveurs et les commandes autorisés avant toute activation. Le réglage de confiance global mérite une option explicite.</p>
+<p><a href="../src/freebuff/session.ts#L158">Lancement</a> · <a href="../src/mcp.ts#L87">Paramètres MCP</a> · <a href="../src/freebuff/model.ts#L77">Restauration du modèle</a></p>
+</section>
+<section class="level2" id="c7">
+<h2>7. Mesure d’usage</h2>
+<p class="verdict"><strong>Partiel · la durée et les changements sont visibles, la provenance des chiffres manque.</strong></p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Mesure</th>
+<th>État</th>
+<th>Ce que sait réellement Maestro</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Durée du tour, moyenne et maximum</td>
+<td><span class="badge ok">Présent</span></td>
+<td>Temps local du début de saisie jusqu’au bilan du transcript. Inclut certains délais techniques.</td>
+</tr>
+<tr>
+<td>Nombre d’appels d’outils</td>
+<td><span class="badge part">Partiel</span></td>
+<td>Les appels reconnus sont disponibles dans les événements. Pas de compteur Freebuff consolidé et qualifié par tour.</td>
+</tr>
+<tr>
+<td>Fichiers touchés et lignes</td>
+<td><span class="badge ok">Présent</span></td>
+<td>Liste des changements nets et nombre par tour, dans les limites du journal. Un fichier modifié puis restauré dans le même tour peut ne pas apparaître.</td>
+</tr>
+<tr>
+<td>Minutes consommées</td>
+<td><span class="badge part">Partiel</span></td>
+<td>Fenêtre de session et temps restant calculés localement. Pas de décompte du fournisseur ni d’attribution exacte des minutes à une tâche.</td>
+</tr>
+<tr>
+<td>Crédits, tokens et coûts</td>
+<td><span class="badge part">Partiel</span></td>
+<td>Crédits additionnés quand disponibles. Les tokens API sont séparés dans l’interface. Les crédits Freebuff absents deviennent zéro et le rapport indique toujours 0 $ pour Freebuff.</td>
+</tr>
+<tr>
+<td>Sous-agents et lignes d’usage du journal</td>
+<td><span class="badge no">Absent</span></td>
+<td>Pas de parseur de lignes d’usage dédié ni de métrique de sous-agent.</td>
+</tr>
+<tr>
+<td><code>source: measured</code> ou <code>source: estimated</code> sur chaque mesure</td>
+<td><span class="badge no">Absent</span></td>
+<td>La provenance n’est pas obligatoire dans les données ni dans les panneaux.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Acceptation manquante.</strong> Pour chaque valeur, indiquer son unité, son périmètre, sa provenance et sa date de mesure. Une valeur indisponible devrait être affichée comme telle. Séparer temps écoulé, temps actif, attente, quota estimé et coût réellement connu. Ne pas annoncer d’économies Opus chiffrées sans mesure comparable du côté de Claude.</p>
+<p><a href="../src/freebuff/ledger.ts#L57">Compteur local</a> · <a href="../src/freebuff/worker.ts#L221">Mesures</a> · <a href="../src/report.ts#L46">Rapport</a> · <a href="../assets/dashboard.html#L347">Panneaux</a></p>
+</section>
+<section class="level2" id="c8">
+<h2>8. Annulation gracieuse</h2>
+<p class="verdict"><strong>Partiel · dépassement du délai reproduit sur un processus qui ignore Échap.</strong></p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Exigence</th>
+<th>État</th>
+<th>Comportement observé</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Demande via MCP, CLI ou tableau</td>
+<td><span class="badge ok">Présent</span></td>
+<td>Annulation locale ou demande écrite sur disque, relue environ une fois par seconde.</td>
+</tr>
+<tr>
+<td>Interruption puis lecture du journal</td>
+<td><span class="badge part">Partiel</span></td>
+<td>Jusqu’à deux envois d’Échap avec deux attentes de 4 s. La sortie de cette boucle peut être déclenchée par plusieurs issues terminales.</td>
+</tr>
+<tr>
+<td>Attente globale de 15 s et arrêt de l’arbre</td>
+<td><span class="badge part">Partiel</span></td>
+<td>L’interruption, la lecture du transcript, la fermeture avec <code>/exit</code> et la destruction ont des délais distincts. La réponse de <code>task_cancel</code> après 15 s ne prouve pas l’arrêt.</td>
+</tr>
+<tr>
+<td>Conversation partielle lisible</td>
+<td><span class="badge part">Partiel</span></td>
+<td>Le scénario coopératif a laissé un message IA incomplet dans le répertoire du faux Freebuff. Le scénario récalcitrant n’a laissé que le message utilisateur. Pas de vue dédiée ni de copie indépendante garantie.</td>
+</tr>
+<tr>
+<td>Instantané final et diff</td>
+<td><span class="badge part">Partiel</span></td>
+<td>Le fichier créé avant annulation a été suivi dans les deux essais. Le bilan normal peut être sauté en cas d’exception, notamment lors d’un blocage.</td>
+</tr>
+<tr>
+<td>Code dédié et contrôle des processus restants</td>
+<td><span class="badge part">Partiel</span></td>
+<td><code>run</code> rend 1. Un test contrôle un processus fils lors d’un dépassement de délai. Il manque le même contrôle chronométré pour l’annulation explicite.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Mesures ponctuelles.</strong> Départ au dépôt de la demande d’annulation interprocessus, après écriture d’un fichier. Les durées de la tâche proviennent de son horodatage final. La dernière colonne inclut la fermeture de la CLI. Les mesures portent sur Maestro et le binaire de test du dépôt.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Scénario</th>
+<th>Statut</th>
+<th>Fin de tâche</th>
+<th>Sortie CLI</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Échap accepté, bac à sable Windows</td>
+<td><code>cancelled</code></td>
+<td>3,416 s</td>
+<td>8,442 s</td>
+</tr>
+<tr>
+<td>Échap ignoré, bac à sable Windows</td>
+<td><code>cancelled</code></td>
+<td>28,036 s</td>
+<td>32,943 s</td>
+</tr>
+<tr>
+<td>Échap ignoré, Windows hors bac à sable</td>
+<td><code>cancelled</code></td>
+<td>24,079 s</td>
+<td>29,102 s</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Acceptation manquante.</strong> Fixer un délai commun à toutes les phases, avec une réserve pour l’arrêt forcé, la fermeture et la sauvegarde. Attendre 15 s avant de commencer l’arrêt forcé est incompatible avec une fin garantie en moins de 15 s. Tester l’annulation en attente, au démarrage, pendant une écriture, pendant <code>verify</code> et sur une tâche avec descendants.</p>
+<p><a href="../src/mcp.ts#L235">Annulation MCP</a> · <a href="../src/freebuff/session.ts#L328">Interruption</a> · <a href="../src/freebuff/session.ts#L365">Fermeture</a> · <a href="../src/freebuff/pty.ts#L189">Processus</a> · <a href="../test/freebuff.e2e.test.ts#L163">Test existant</a></p>
+</section>
+<section class="level2" id="c9">
+<h2>9. Codes de sortie</h2>
+<p class="verdict"><strong>Partiel · deux des six résultats demandés sont corrects.</strong></p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Scénario de <code>maestro run</code></th>
+<th>Code demandé</th>
+<th>Code observé</th>
+<th>État</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Succès</td>
+<td>0</td>
+<td>0</td>
+<td><span class="badge ok">Présent</span></td>
+</tr>
+<tr>
+<td>Échec du worker</td>
+<td>1</td>
+<td>1</td>
+<td><span class="badge ok">Présent</span></td>
+</tr>
+<tr>
+<td>Blocage après écriture</td>
+<td>2</td>
+<td>1</td>
+<td><span class="badge no">Absent</span></td>
+</tr>
+<tr>
+<td>Annulation</td>
+<td>3</td>
+<td>1</td>
+<td><span class="badge no">Absent</span></td>
+</tr>
+<tr>
+<td>Authentification manquante</td>
+<td>4</td>
+<td>1</td>
+<td><span class="badge no">Absent</span></td>
+</tr>
+<tr>
+<td>Version refusée, exemple 9.9.9</td>
+<td>5</td>
+<td>1</td>
+<td><span class="badge no">Absent</span></td>
+</tr>
+</tbody>
+</table></div>
+<p>La CLI renvoie 0 si l’état final est <code>done</code>, 1 pour les autres états et les erreurs interceptées. La commande séparée <code>maestro cancel &lt;id&gt;</code> renvoie normalement 0 après son attente. Le code 2 d’une commande inconnue ne représente pas un blocage. Les erreurs de version et d’authentification perdent leur catégorie lors de leur conversion en erreur d’entrée.</p>
+<p><strong>Acceptation manquante.</strong> Préserver une cause structurée jusqu’à la CLI. Documenter aussi <code>interrupted</code>, l’authentification absente avant la tâche et l’expiration pendant la tâche. Ajouter une table au README et des tests de processus qui lisent réellement les codes de sortie.</p>
+<p><a href="../src/cli.ts#L153">Retour de run</a> · <a href="../src/cli.ts#L430">Commande cancel</a> · <a href="../src/cli.ts#L465">Exceptions</a> · <a href="../src/tasks.ts#L314">Validation initiale</a></p>
+</section>
+<section class="level2" id="c10">
+<h2>10. Qualification de version</h2>
+<p class="verdict"><strong>Partiel · la protection contre les versions inconnues fonctionne. La qualification automatique manque.</strong></p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Mécanisme</th>
+<th>État</th>
+<th>Comportement observé</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Résolution du binaire et lecture de version</td>
+<td><span class="badge ok">Présent</span></td>
+<td>Exécutable configuré ou binaire Manicode, contrôle de version et métadonnées de repli.</td>
+</tr>
+<tr>
+<td>Refus par défaut d’une version inconnue</td>
+<td><span class="badge ok">Présent</span></td>
+<td>Version intégrée <code>0.2.39</code>, liste extensible par configuration et dérogation explicite.</td>
+</tr>
+<tr>
+<td>Authentification et terminal</td>
+<td><span class="badge part">Partiel</span></td>
+<td><code>doctor</code> vérifie la présence d’un fichier de connexion et le chargement de la bibliothèque de terminal. Cela ne valide pas la session.</td>
+</tr>
+<tr>
+<td><code>doctor --probe</code> dans un dossier jetable</td>
+<td><span class="badge no">Absent</span></td>
+<td>L’option est ignorée. Avec la fixture acceptée, code 0 et aucune tâche créée. Avec la version 9.9.9, code 1.</td>
+</tr>
+<tr>
+<td>Vérifier le lancement, la fin de tour, le transcript, les outils, les enfants et la restauration</td>
+<td><span class="badge part">Partiel</span></td>
+<td>Plusieurs mécanismes ont des tests séparés. Pas de bilan par mécanisme sur le binaire interrogé.</td>
+</tr>
+<tr>
+<td>Code 5 et ajout contrôlé à la liste autorisée</td>
+<td><span class="badge no">Absent</span></td>
+<td>Pas de parcours de qualification. Une dérogation n’atteste aucune compatibilité.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Acceptation manquante.</strong> Séparer diagnostic hors ligne, essai réel volontaire et inscription de la version. Éviter qu’un simple diagnostic fasse un appel API payant si une clé est présente. Un test non exécuté doit rester « non vérifié ». Définir comment qualifier une version qui ne génère pas systématiquement de sous-agents.</p>
+<p><a href="../src/cli.ts#L175">Diagnostic</a> · <a href="../src/cli.ts#L245">Contrôles Freebuff</a> · <a href="../src/config.ts#L127">Versions admises</a> · <a href="../src/freebuff/resolve.ts#L94">Résolution</a> · <a href="../test/freebuff.real.test.ts#L17">Test réel optionnel</a></p>
+</section>
+<section class="level2" id="c11">
+<h2>11. Livrables et preuves</h2>
+<p class="verdict"><strong>Partiel · la suite existante est verte. Elle ne couvre pas le complément complet.</strong></p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Contrôle</th>
+<th>Résultat</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Build TypeScript et suite locale</td>
+<td><code>npm test</code> avec <code>MAESTRO_E2E_FREEBUFF=0</code>. 5 fichiers passés, 1 ignoré. 81 tests réussis, 1 ignoré. Les 40 tests historiques sont inclus.</td>
+</tr>
+<tr>
+<td>Essai du service officiel</td>
+<td>Non exécuté. Le test réel disponible crée un projet C puis poursuit la conversation. Il consomme des tours et ne couvre pas les onze chapitres.</td>
+</tr>
+<tr>
+<td>Fichiers de référence</td>
+<td>Deux journaux, un transcript, un écran prêt et un menu de modèles. Le transcript contient quatre messages, deux tours utilisateur et quatre outils. Les blocs observés sont de type texte ou outil.</td>
+</tr>
+<tr>
+<td>Relecture des journaux</td>
+<td>Sur les 37 lignes du journal de deux tours, le parseur a reconnu 23 événements. Il en ignore 14, dont du bruit potentiel. Les six lignes du journal sans authentification donnent notamment trois signaux d’absence de jeton.</td>
+</tr>
+<tr>
+<td>Nouveaux tests requis</td>
+<td>Écrans supplémentaires, reprise après déconnexion, arbre d’agents, configuration MCP, cinq tâches dont une bloquée, deux workers simultanés, annulation chronométrée, codes de sortie et qualification.</td>
+</tr>
+<tr>
+<td>Documentation</td>
+<td>README et skill alignés sur le choix par défaut. Grille des codes de sortie et note de consommation parallèle non fournies. Le quota réel reste à vérifier avant de publier une règle.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Les essais complémentaires ont utilisé la CLI compilée et <a href="../test/fixtures/fake-freebuff.mjs">le faux binaire fourni par le projet</a> dans des dossiers temporaires avec un vrai pseudo-terminal. Ils mesurent les réactions de Maestro. La suite complète a tourné sur l’état local de 16 h 04. Le dépôt a évolué pendant l’audit. Les 23 tests unitaires Freebuff ont réussi à 16 h 14. Après des changements locaux sur le niveau de réflexion et le plafond des sessions, le typage et 9 tests ciblés sur Freebuff ont réussi entre 16 h 15 et 16 h 16. Ces tests recoupent la suite initiale. La suite intégrale n’a pas été relancée après les dernières éditions. Les numéros de ligne peuvent évoluer. Les phrases utilisées pour éprouver le classificateur sont des formulations de contrôle, pas des captures certifiées de la version officielle. L’interface de Maestro a été examinée dans le code, sans test visuel dans un navigateur ni essai sur un autre système d’exploitation.</p>
+<p><a href="../test/freebuff.e2e.test.ts#L53">Tests Freebuff</a> · <a href="../test/freebuff.unit.test.ts#L27">Analyse des fixtures</a> · <a href="../test/tasks.e2e.test.ts#L25">Tests du gestionnaire</a> · <a href="../test/mcp.e2e.test.ts#L14">Tests MCP</a> · <a href="../README.md#L419">Guide du dépôt</a></p>
+</section>
+<section class="level2" id="c12">
+<h2>12. Publicités et interface de supervision</h2>
+<p><strong>Ma recommandation est d’ouvrir Maestro sur l’activité structurée et de rendre le terminal brut facultatif.</strong> Cela permet de suivre le code, les contrôles et les décisions sans recopier l’interface publicitaire dans l’espace de travail.</p>
+<p><strong>Aujourd’hui.</strong> L’onglet initial est déjà « Activité ». Le code de la page ne contient pas de régie publicitaire propre. L’onglet « Écran Freebuff » reproduit le terminal en texte brut, publicités comprises. Il est interrogé toutes les secondes lorsqu’il est actif. Le serveur écrit tout de même <code>screen.txt</code> quand l’écran change, y compris si personne ne consulte cet onglet. Le désactiver côté navigateur seul ne suffit donc pas pour la confidentialité.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Vue proposée</th>
+<th>Contenu</th>
+<th>Règle de conservation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Activité, par défaut</td>
+<td>Brief abrégé, étape courante, fichiers, commandes signalées, durée, contrôles et alertes</td>
+<td>Événements utiles, expurgés et datés. Aucun miroir du terminal.</td>
+</tr>
+<tr>
+<td>Intervention requise</td>
+<td>Motif, action attendue, dernier état fiable, bouton de reprise explicite et annulation</td>
+<td>Capture limitée aux éléments nécessaires, secrets masqués. Validation humaine dans le client officiel.</td>
+</tr>
+<tr>
+<td>Diagnostic, sur demande</td>
+<td>Rendu terminal avec mention claire des contenus sensibles et promotionnels possibles</td>
+<td>Option d’accès locale, durée courte, nettoyage explicite.</td>
+</tr>
+<tr>
+<td>Rapport partageable</td>
+<td>Verdict, vérification, changements, problèmes non résolus et limites</td>
+<td>Exclure par défaut les écrans, chemins privés, clés, prompts bruts et sorties volumineuses.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Mise en œuvre proposée.</strong> Séparer la lecture de l’écran en mémoire, nécessaire à la détection, de sa conservation et de sa diffusion HTTP. Une préférence <code>off / on-block / debug</code> pourrait piloter la copie de l’écran. En mode <code>off</code>, ne pas créer de nouveau <code>screen.txt</code>, masquer l’onglet et fermer la route correspondante. En mode <code>on-block</code>, conserver le motif et un extrait expurgé seulement. Ne pas modifier le client officiel ni supprimer ses invites de sécurité.</p>
+<p><strong>Contrôle visuel à prévoir.</strong> Vérifier qu’en changeant rapidement de tâche, aucun ancien écran ou diff ne s’affiche sous le mauvais titre. Tester une coupure réseau, un titre très long, le clavier, un écran étroit et un historique de plus de 600 événements. L’utilisateur doit toujours voir quand une donnée est périmée.</p>
+<p><a href="../assets/dashboard.html#L193">Onglet par défaut</a> · <a href="../assets/dashboard.html#L326">Rendu terminal</a> · <a href="../assets/dashboard.html#L443">Fréquence de lecture</a> · <a href="../src/freebuff/worker.ts#L48">Copie sur disque</a> · <a href="../src/dashboard.ts#L122">Route HTTP</a></p>
+</section>
+<section class="level2" id="c13">
+<h2>13. Hypothèses à vérifier avant de déployer</h2>
+<ol type="1">
+<li><strong>Automatisation.</strong> Au 18 décembre 2026, la <a href="https://freebuff.com/terms-of-service">page des conditions de Freebuff</a> indique une mise à jour le 25 novembre et une entrée en vigueur le <strong>26 décembre 2026</strong>. Cette version prévoit, sauf autorisation écrite, des restrictions sur l’automatisation externe et demande qu’une personne lance et supervise activement la session. Cette page ne suffit pas à établir les conditions applicables le 18 décembre. Distinguer ces deux dates dans le README. Examiner aussi le pilotage actuel et les corrections automatiques. Afficher des publicités dans un tableau ne règle pas cette question.</li>
+<li><strong>Sessions.</strong> La <a href="https://freebuff.com/blog/how-is-freebuff-free">présentation officielle de l’offre</a> évoque des capacités parallèles qui dépendent de l’offre. Le <a href="https://freebuff.com/perspectives/blog/implementation-guide/how-to-set-up-a-free-coding-agent-without-usage-charges">guide officiel</a> décrit le travail parallèle dans Desktop. Cela ne valide pas plusieurs CLI automatisées sur le même compte. Le calcul « six heures divisées par N » reste une hypothèse. Lors de la relecture, le README et le skill indiquaient encore six sessions par jour. Aligner la documentation sur le plafond local facultatif et documenter les limites observées pour l’offre, le modèle et la version réellement testés.</li>
+<li><strong>Confidentialité.</strong> La <a href="https://freebuff.com/privacy-policy">politique de confidentialité de Freebuff</a> décrit des usages de données de prompts et de projets pour personnaliser les publicités. Masquer un écran local ne change pas le traitement des données côté fournisseur. Définir quels dépôts peuvent y être envoyés et proposer une option locale pour les projets sensibles.</li>
+<li><strong>Rôle de Claude.</strong> Un brief ne filtre pas les commandes. Exiger un contrôle technique avant toute opération sensible. En l’absence d’interception des outils de Freebuff, limiter les droits de son environnement et faire relire les changements avant leur intégration.</li>
+<li><strong>Compatibilité du protocole.</strong> Éviter les promesses sur des données absentes des sources. Un résumé de raisonnement, une relation parent/enfant, une consommation ou une erreur d’outil peuvent être indisponibles. L’interface doit pouvoir l’indiquer.</li>
+</ol>
+</section>
+<section class="level2" id="c14">
+<h2>14. Trente améliorations à prioriser</h2>
+<p>Les constats qualifiés de « reproduits » ont été observés localement. Les autres décrivent un risque de conception identifié à la lecture du code ou une proposition de produit. Les priorités expriment l’ordre conseillé pour ce projet.</p>
+<section id="p0--prévenir-les-pertes-de-données-et-les-actions-indésirables" class="level3">
+<h3>P0 — Prévenir les pertes de données et les actions indésirables</h3>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Nº</th>
+<th>Problème</th>
+<th>Correction et preuve attendue</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>01</td>
+<td><strong>Double revert sans force, reproduit.</strong> Le second appel efface une retouche manuelle ignorée par le premier.</td>
+<td><a href="../src/journal.ts#L192">Le journal</a> renouvelle aussi les empreintes des fichiers ignorés. Conserver leurs empreintes antérieures. Tester deux appels sans force sur fichiers modifiés et créés, puis un appel forcé explicite.</td>
+</tr>
+<tr>
+<td>02</td>
+<td><strong>Retouche entre deux passes.</strong> Une édition humaine d’un fichier capturé peut être réattribuée à la tâche lors de la reprise.</td>
+<td>Comparer les empreintes avant <a href="../src/tasks.ts#L171">la continuation</a>. Enregistrer les conflits et limiter les restaurations aux changements attribuables au worker. Ne pas écraser un changement extérieur pendant un autre travail.</td>
+</tr>
+<tr>
+<td>03</td>
+<td><strong>Fichier créé avant blocage, reproduit.</strong> Dans un dossier sans Git, <code>@write a.txt start</code> suivi de <code>@paywall</code> laisse <code>a.txt</code> présent, <code>files=[]</code>, <code>otherChanges=[]</code>, zéro tour et aucun <code>turn_end</code>.</td>
+<td>Garantir <a href="../src/freebuff/worker.ts#L197">le bilan après chaque tour commencé</a>, même sur exception. Arrêter les écritures avant l’instantané final. Vérifier le diff et l’annulation du fichier sur disque.</td>
+</tr>
+<tr>
+<td>04</td>
+<td><strong>Lecture seule non imposée.</strong> Le faux Freebuff peut écrire et finir <code>done</code> avec une alerte.</td>
+<td><a href="../src/freebuff/worker.ts#L302">Le contrôle intervient après les écritures</a>. Utiliser un environnement réellement en lecture seule ou refuser la tâche si cette garantie est requise et indisponible. Traiter toute violation comme un incident.</td>
+</tr>
+<tr>
+<td>05</td>
+<td><strong>Commandes et réseau.</strong> Freebuff contrôle ses outils. Le filtrage de Maestro intervient après coup. La commande de vérification est aussi exécutée directement.</td>
+<td>Isoler l’exécution avec droits minimaux, accès réseau maîtrisé et périmètre de fichiers restreint. Réserver publication, déploiement et écritures distantes à une autorisation explicite. Appliquer le contrôle à <a href="../src/verify.ts#L20">verify</a> et aux scripts appelés.</td>
+</tr>
+<tr>
+<td>06</td>
+<td><strong>Secrets locaux, reproduit avec une valeur fictive.</strong> Un <code>.env</code> non ignoré est sauvegardé en clair dans les fichiers du journal, même si le diff en masque le texte.</td>
+<td>Définir une règle pour <a href="../src/snapshot.ts#L83">les instantanés</a> et <a href="../src/journal.ts#L93">les sauvegardes</a>. Exclure les secrets et signaler la perte de couverture, ou protéger les sauvegardes nécessaires. Restreindre les droits et la durée de conservation.</td>
+</tr>
+<tr>
+<td>07</td>
+<td><strong>Contenus sensibles en clair.</strong> Écran, brief, texte d’erreur, paramètres imbriqués et certaines commandes peuvent atteindre le disque ou le tableau sans masquage uniforme.</td>
+<td>Appliquer une politique commune de minimisation avant persistance et affichage, y compris sur <a href="../src/freebuff/worker.ts#L48">les captures</a>, les réponses HTTP et les éventuels webhooks. Tester avec de faux secrets.</td>
+</tr>
+<tr>
+<td>08</td>
+<td><strong>Entrée envoyée après un changement d’écran.</strong> Un écran bloquant peut apparaître pendant les délais entre contrôle, collage et validation.</td>
+<td><a href="../src/freebuff/session.ts#L265">Recontrôler l’état avant chaque touche engageante</a>, y compris dans <code>/model</code> et à la fermeture. Sur écran indéterminé, suspendre sans confirmer. Tester l’apparition tardive d’une invite.</td>
+</tr>
+</tbody>
+</table></div>
+</section>
+<section id="p1--rendre-les-résultats-et-la-reprise-fiables" class="level3">
+<h3>P1 — Rendre les résultats et la reprise fiables</h3>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Nº</th>
+<th>Problème</th>
+<th>Correction et preuve attendue</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>09</td>
+<td><strong>Un statut réussi peut masquer un incident.</strong> Le test d’écriture hors dossier attend même <code>done</code>.</td>
+<td>Séparer réussite technique, vérification et décision de sécurité. Afficher « revue requise » si une règle critique est enfreinte. Inclure ces tâches dans <a href="../assets/dashboard.html#L225">le filtre des problèmes</a>.</td>
+</tr>
+<tr>
+<td>10</td>
+<td><strong>Vérification facultative.</strong> Sans commande, le statut réussi ne prouve pas que le code fonctionne. Un worker peut aussi modifier le script de test.</td>
+<td>Afficher « non vérifié » si aucun contrôle n’a tourné. Vérifier les changements des tests et scripts. Conserver des critères d’acceptation indépendants pour les tâches importantes.</td>
+</tr>
+<tr>
+<td>11</td>
+<td><strong>Résultats d’outils surévalués.</strong> Le rapport Freebuff déclare des succès sans preuve individuelle.</td>
+<td>Remplacer le <a href="../src/freebuff/worker.ts#L229">succès systématique</a> par succès, échec ou inconnu. Distinguer outil demandé et exécution attestée.</td>
+</tr>
+<tr>
+<td>12</td>
+<td><strong>Annulation au-delà de 15 s, reproduite.</strong></td>
+<td>Réserver une partie du délai à la fermeture. Refuser de présenter une demande d’arrêt comme une fin confirmée. Sortir avec le code 3 et vérifier les descendants.</td>
+</tr>
+<tr>
+<td>13</td>
+<td><strong>Reprise ambiguë après blocage.</strong> Un message envoyé sans bilan peut être rejoué.</td>
+<td>Sauvegarder les états préparé, envoyé, confirmé et terminé avec un identifiant par tour. Avant relance, réconcilier la conversation et les fichiers.</td>
+</tr>
+<tr>
+<td>14</td>
+<td><strong>Profil partagé et projets homonymes.</strong> Deux chemins terminés par <code>app</code> produisent la même racine de chats, vérifié localement.</td>
+<td>Tester et valider l’association entre tâche, chemin réel et conversation. Échouer clairement en cas de plusieurs conversations candidates. Ne pas dupliquer de secrets pour tenter d’augmenter le quota.</td>
+</tr>
+<tr>
+<td>15</td>
+<td><strong>Verrous et reprise après crash.</strong> Les verrous sont liés au répertoire Maestro. Une lecture partielle peut faire paraître un verrou vide.</td>
+<td>Tester plusieurs processus, propriétaire vivant, verrou incomplet, annulation en file et racines imbriquées. Utiliser une identité de propriétaire et une publication atomique. <a href="../src/freebuff/lock.ts#L75">Verrou actuel</a>.</td>
+</tr>
+<tr>
+<td>16</td>
+<td><strong>Worktrees oubliés ou supprimés malgré des retouches.</strong> La validation du modèle arrive après leur création. L’annulation supprime le worktree entier.</td>
+<td>Valider avant <a href="../src/tasks.ts#L104">la création</a>, restaurer sur échec de démarrage et avertir si quelqu’un a modifié le worktree après la tâche. Ajouter une prévisualisation de l’annulation.</td>
+</tr>
+<tr>
+<td>17</td>
+<td><strong>Couverture limitée des snapshots.</strong> Fichiers ignorés, limite de 25 000 fichiers, 5 Mio par fichier, observation bornée des dossiers voisins.</td>
+<td>Montrer ce qui est couvert, ignoré ou tronqué. Empêcher de qualifier le diff de complet si une limite a été atteinte. Distinguer les indices temporels des écritures confirmées. <a href="../src/snapshot.ts#L19">Limites</a>.</td>
+</tr>
+<tr>
+<td>18</td>
+<td><strong>Diagnostic ambigu et options silencieuses.</strong> <code>doctor --probe</code> peut réussir sans essai réel.</td>
+<td>Rejeter les options inconnues. Ajouter des codes typés, un mode JSON et un rapport de diagnostic par mécanisme. Couvrir les six sorties par test de la CLI.</td>
+</tr>
+<tr>
+<td>19</td>
+<td><strong>Activité manquante ou corrompue.</strong> Les erreurs d’écriture du journal peuvent être ignorées.</td>
+<td>Rendre la dégradation visible, conserver un curseur durable, gérer l’encodage entre lectures et distinguer le bruit des erreurs de format. <a href="../src/tasks.ts#L333">Écriture actuelle</a>.</td>
+</tr>
+<tr>
+<td>20</td>
+<td><strong>Validation incomplète du modèle et du coût.</strong> Un libellé transitoire, un modèle demandé et un modèle utilisé peuvent différer.</td>
+<td>Distinguer modèle souhaité, observé et inconnu. Signaler toute divergence. Demander l’accord avant une bascule payante. Identifier la source de chaque coût et quota.</td>
+</tr>
+</tbody>
+</table></div>
+</section>
+<section id="p2--améliorer-le-tableau-les-performances-et-la-maintenance" class="level3">
+<h3>P2 — Améliorer le tableau, les performances et la maintenance</h3>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Nº</th>
+<th>Amélioration</th>
+<th>Résultat attendu</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>21</td>
+<td><strong>Écran brut facultatif</strong></td>
+<td>Appliquer les trois modes du chapitre 12 et vérifier qu’aucune publicité du terminal ne se retrouve dans les vues de travail de Maestro.</td>
+</tr>
+<tr>
+<td>22</td>
+<td><strong>Alertes actionnables</strong></td>
+<td>Boutons pour consulter le motif, marquer comme lu, reprendre après intervention, annuler et consulter le diff. Ne jamais valider automatiquement un achat ou une connexion.</td>
+</tr>
+<tr>
+<td>23</td>
+<td><strong>Navigation entre tâches</strong></td>
+<td>Ignorer les réponses réseau devenues obsolètes et vider <a href="../assets/dashboard.html#L374">les données de l’ancienne sélection</a>. Conserver le défilement et les panneaux dépliés lors des rafraîchissements.</td>
+</tr>
+<tr>
+<td>24</td>
+<td><strong>Tableau déconnecté</strong></td>
+<td>Afficher la dernière actualisation, l’état de connexion et les erreurs d’annulation. Aujourd’hui certaines exceptions réseau sont absorbées.</td>
+</tr>
+<tr>
+<td>25</td>
+<td><strong>Moins de lectures répétées</strong></td>
+<td>Remplacer les requêtes simultanées par des flux incrémentaux. Paginer les événements et les tâches. Éviter de relire <a href="../src/store.ts#L187">tout le journal</a> et de recalculer tous les diffs à chaque rafraîchissement.</td>
+</tr>
+<tr>
+<td>26</td>
+<td><strong>Données utiles pour économiser les tokens</strong></td>
+<td>Distinguer tokens API mesurés, tokens Opus inconnus, temps humain, nombre de corrections et taux de réussite au premier essai. Ajouter une comparaison sur des tâches équivalentes.</td>
+</tr>
+<tr>
+<td>27</td>
+<td><strong>Gestion des données locales</strong></td>
+<td>Montrer la taille des sauvegardes et des traces, offrir un nettoyage avec aperçu et avertir si cela retire une possibilité d’annulation. Réduire les copies répétées entre tâches.</td>
+</tr>
+<tr>
+<td>28</td>
+<td><strong>Cohérence CLI, skill et MCP</strong></td>
+<td>Indiquer trois corrections Freebuff contre deux API dans <a href="../src/mcp.ts#L96">la description MCP</a>. La liste des fichiers Freebuff est une instruction de lecture. Elle ne précharge pas leur contenu. Corriger la promesse de reprise et la description de la lecture seule.</td>
+</tr>
+<tr>
+<td>29</td>
+<td><strong>Traçabilité des versions et des tests</strong></td>
+<td>Inclure le test réel actuellement non suivi par Git dans la livraison si souhaité. Conserver les résultats Windows et ajouter des contrôles Linux et macOS. Séparer « testé avec fixture » de « qualifié en réel ».</td>
+</tr>
+<tr>
+<td>30</td>
+<td><strong>Rapport de fin pour Opus et l’utilisateur</strong></td>
+<td>Résumer objectif, décisions prises, fichiers, vérifications et risques résiduels. Ajouter un export expurgé et une vue de revue par fichier avant application du patch.</td>
+</tr>
+</tbody>
+</table></div>
+</section>
+</section>
+<section class="level2" id="c15">
+<h2>15. Ordre de réalisation recommandé</h2>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Étape</th>
+<th>Travail</th>
+<th>Condition pour passer à la suite</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 · Protéger les fichiers</td>
+<td>Revert, reprises, bilan de blocage, isolation de la lecture seule, secrets</td>
+<td>Deux annulations successives ne détruisent rien. Tout fichier créé avant blocage est listé ou explicitement déclaré hors couverture.</td>
+</tr>
+<tr>
+<td>2 · Sécuriser le pilotage</td>
+<td>Écrans, état bloqué, annulation, sorties CLI, diagnostic et reprise</td>
+<td>Aucun appui sur Entrée face à une décision humaine. Annulation de bout en bout mesurée. Les six sorties sont testées.</td>
+</tr>
+<tr>
+<td>3 · Fiabiliser les preuves</td>
+<td>Événements, attribution, métriques, sous-agents et confidentialité</td>
+<td>Relecture sans perte ni doublon et aucun succès fictif. La provenance de chaque chiffre est visible.</td>
+</tr>
+<tr>
+<td>4 · Simplifier la supervision</td>
+<td>Mode sans retransmission, alertes, filtres, export, reprise et diff</td>
+<td>Une personne comprend ce qui se passe sans ouvrir le terminal brut et peut réagir à chaque blocage.</td>
+</tr>
+<tr>
+<td>5 · Étendre l’exécution</td>
+<td>MCP par tâche, lots, concurrence et politique d’usage par fournisseur</td>
+<td>Le chemin MCP et les capacités du fournisseur sont vérifiés. Deux travaux autorisés peuvent avancer sans fuite ni conflit. Le lot rend un état déterministe.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Choix pratique.</strong> Pour travailler immédiatement sur l’ordonnanceur, les lots et le parallélisme, Maestro dispose déjà d’un chemin API concurrent. Développer et tester ces fonctions sur ce chemin permet de ne pas faire dépendre le projet de l’hypothèse des profils Freebuff indépendants. Garder la sélection du fournisseur explicite.</p>
+</section>
+
+</article></main>
+<script>const sections = Array.from(document.querySelectorAll('article .level2'));
+const byId=id=>document.getElementById(id);
+const query=byId('query'), statusFilter=byId('state'), results=byId('results');
+const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const items=[];
+sections.forEach(section=>{
+ const title=section.querySelector('h2').textContent;
+ section.querySelectorAll('tbody tr').forEach(row=>{
+   const badge=row.querySelector('.badge');
+   if (!badge) return;
+   items.push({section,title,row,status:badge.textContent,haystack:norm(title+' '+row.textContent)});
+ });
+});
+function search(){
+ results.replaceChildren();
+ const text=norm(query.value.trim()),filter=statusFilter.value;
+ const info=byId('info');
+ if(!text&&!filter){info.textContent='78 contrôles dans les chapitres 1 à 10. Les résultats filtrés apparaissent ici. Le rapport complet reste accessible en dessous.';return;}
+ const matches=items.filter(item=>(!filter||item.status===filter)&&text.split(/\s+/).every(word=>item.haystack.includes(word)));
+ info.textContent=matches.length+' / '+items.length+' contrôles trouvés';
+ if(!matches.length)return;
+ const table=document.createElement('table');
+ table.innerHTML='<thead><tr><th>Chapitre et point vérifié</th><th>État</th><th>Constat</th></tr></thead><tbody></tbody>';
+ for(const item of matches){
+   const tr=table.tBodies[0].insertRow(),first=tr.insertCell(),link=document.createElement('a');
+   link.href='#'+item.section.id;link.textContent=item.title;
+   first.append(link,item.row.cells[0].cloneNode(true).textContent);
+   tr.append(item.row.querySelector('.badge').parentElement.cloneNode(true));
+   if(item.row.cells.length===4)tr.insertCell().textContent='Code attendu '+item.row.cells[1].textContent+' · code observé '+item.row.cells[2].textContent;
+   else tr.append(item.row.cells[2].cloneNode(true));
+ }
+ results.append(table);
+}
+query.addEventListener('input',search);
+statusFilter.addEventListener('change',search);
+byId('clear').addEventListener('click',()=>{query.value='';statusFilter.value='';search();query.focus();});
+let current='';
+function highlight(){
+ const focus=sections.filter(s=>s.getBoundingClientRect().top<=100).pop();
+ const id=focus?focus.id:'top';
+ if(id===current)return;
+ current=id;
+ document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+id));
+}
+window.addEventListener('scroll',highlight,{passive:true});highlight();search();</script>
+</body></html>
