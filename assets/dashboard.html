@@ -144,6 +144,7 @@
   .warnbox { border: 1px solid #e0a100; background: rgba(224,161,0,.10); border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; }
   .warnbox b { display: block; margin-bottom: 4px; }
   .warnbox li { margin: 2px 0; font-size: 12.5px; word-break: break-all; }
+  .lvl-ok { color: #16a34a; } .lvl-mid { color: #d97706; } .lvl-high { color: #dc2626; }
   .fbtag { font-size: 10.5px; font-weight: 650; letter-spacing: .02em; color: #7c3aed; }
   @media (max-width: 860px) { main { grid-template-columns: 1fr; } aside { max-height: 40vh; } .stats { display: none; } }
 </style>
@@ -157,6 +158,7 @@
     </div>
     <span class="pill" id="provider"><span class="dot" id="keydot"></span><span id="providerText">…</span></span>
     <span class="pill" id="fbpill" title=""><span class="dot" id="fbdot"></span><span id="fbText">Freebuff…</span></span>
+    <span class="pill" id="claudepill" title=""><span id="claudeText">Claude…</span></span>
     <div class="stats">
       <div class="stat"><b id="stActive">–</b><span>Actives</span></div>
       <div class="stat"><b id="stTotal">–</b><span>Tâches</span></div>
@@ -216,6 +218,21 @@
       $('#fbpill').title = [fb.error, fb.auth ? 'Connecté' : 'Non connecté : lance freebuff login', fb.session, fb.busyWith ? 'Tâche en cours : ' + fb.busyWith : ''].filter(Boolean).join('\n');
       $('#stSession').textContent = fb.remainingMs > 0 ? Math.round(fb.remainingMs / 60000) + ' min' : (fb.perDay > 0 ? (fb.perDay - fb.usedToday) + '/' + fb.perDay : 'libre');
       $('#stSession').parentElement.title = fb.session;
+    } catch { /* hors ligne */ }
+  }
+
+  // Limites Claude (5 h, semaine), relevées par la barre d'état de Claude Code.
+  const lvl = (p) => (p >= 80 ? 'lvl-high' : p >= 50 ? 'lvl-mid' : 'lvl-ok');
+  const whenReset = (iso) => { if (!iso) return '?'; const d = new Date(iso); const today = d.toDateString() === new Date().toDateString(); return (today ? '' : d.toLocaleDateString('fr-FR', { weekday: 'short' }) + ' ') + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
+  async function loadClaude() {
+    try {
+      const u = await getJSON('/api/claude-usage');
+      const el = $('#claudeText'), pill = $('#claudepill');
+      if (!u) { el.textContent = 'Claude : pas de relevé'; pill.title = "Branche la barre d'état de Claude Code (README, « Limites de Claude ») pour voir tes limites 5 h et semaine."; return; }
+      if (!u.limitsAvailable) { el.textContent = 'Claude : limites non fournies'; pill.title = 'Claude Code ne fournit pas de limites (clé API ou fournisseur tiers).'; return; }
+      const w = (label, x) => (x ? label + ' <b class="' + lvl(x.usedPercent) + '">' + Math.round(Number(x.usedPercent)) + ' %</b>' : '');
+      el.innerHTML = 'Claude · ' + [w('5 h', u.fiveHour), w('sem.', u.sevenDay)].filter(Boolean).join(' · ') + (u.stale ? ' <span class="muted">(ancien)</span>' : '');
+      pill.title = [u.fiveHour ? 'Session 5 h : ' + u.fiveHour.usedPercent + ' % · remise à zéro ' + whenReset(u.fiveHour.resetsAt) : '', u.sevenDay ? 'Semaine : ' + u.sevenDay.usedPercent + ' % · remise à zéro ' + whenReset(u.sevenDay.resetsAt) : '', 'Relevé : ' + new Date(u.updatedAt).toLocaleString('fr-FR')].filter(Boolean).join('\n');
     } catch { /* hors ligne */ }
   }
 
@@ -442,6 +459,8 @@
   refreshList().then(() => { if (state.selected) refreshDetail(true); });
   setInterval(refreshList, 2000);
   setInterval(loadInfo, 15000);
+  loadClaude();
+  setInterval(loadClaude, 30000);
   // Écran Freebuff en direct (1 s) pendant une tâche active.
   setInterval(async () => { const s = state.tasks.find((t) => t.id === state.selected); if (state.tab === 'screen' && s && ACTIVE.has(s.status)) { await loadScreen(); renderDetail(); } }, 1000);
   setInterval(() => { const s = state.tasks.find((t) => t.id === state.selected); if (s && ACTIVE.has(s.status)) refreshDetail(true); else refreshDetail(false); }, 1500);

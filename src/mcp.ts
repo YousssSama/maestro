@@ -7,6 +7,7 @@ import { type MaestroConfig, PROVIDER_CHOICES } from './config.js';
 import { REASONING_CHOICES } from './freebuff/reasoning.js';
 import { startDashboard } from './dashboard.js';
 import { describeLedger } from './freebuff/ledger.js';
+import { describeClaudeUsage, readClaudeUsage } from './claudeusage.js';
 import { ledgerFor } from './freebuff/worker.js';
 import { fmtCost, fmtTokens, formatList, formatReport } from './report.js';
 import { ACTIVE_STATUSES, type Task, TaskStore } from './store.js';
@@ -55,7 +56,12 @@ export async function runMcpServer(cfg: MaestroConfig): Promise<void> {
   const manager = new TaskManager(cfg, store);
   const defaultWorkspace = process.env.MAESTRO_WORKSPACE?.trim() || process.cwd();
   const ledger = ledgerFor(cfg);
-  const report = (t: Task, opts: { hint?: boolean } = {}) => formatReport(t, { ...opts, session: describeLedger(ledger.status()) });
+  // Les limites Claude (5 h, semaine) terminent chaque rapport dès qu'un relevé existe : Opus peut déléguer davantage quand elles se remplissent.
+  const claudeLine = () => {
+    const u = readClaudeUsage(cfg.home);
+    return u?.limitsAvailable ? `\n${describeClaudeUsage(u)}` : '';
+  };
+  const report = (t: Task, opts: { hint?: boolean } = {}) => `${formatReport(t, { ...opts, session: describeLedger(ledger.status()) })}${claudeLine()}`;
   const fbDefault = cfg.defaultProvider === 'freebuff';
   const workerLabel = fbDefault ? 'Freebuff (binaire officiel, gratuit)' : `${cfg.provider.name}/${cfg.provider.model}`;
 
@@ -273,6 +279,7 @@ Les tâches "code" d'un même dossier s'exécutent l'une après l'autre ; les t�
         const header = [
           `maestro ${VERSION} · worker par défaut : ${cfg.defaultProvider} · API : ${cfg.provider.name}/${cfg.provider.model} · ${active} active(s) · total ${all.length} tâches, ${fmtTokens(tokens)} tokens API, ≈${fmtCost(cost)}`,
           describeLedger(ledger.status()),
+          describeClaudeUsage(readClaudeUsage(cfg.home)),
           dashboardUrl ? `Tableau de bord : ${dashboardUrl}` : 'Tableau de bord : désactivé ou port occupé (lance `maestro dashboard`).',
         ];
         return text(`${header.join('\n')}\n\n${formatList(tasks)}`);

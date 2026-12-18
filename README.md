@@ -329,6 +329,28 @@ maestro tasks | show <id> | diff <id> [chemin] | continue <id> "<msg>" | revert 
 maestro doctor | init | install-skill | dashboard | mcp
 ```
 
+### Limites de Claude (session 5 h, semaine)
+
+maestro affiche tes limites d'usage de Claude à côté de l'état de Freebuff : dans l'en-tête du tableau de
+bord (vert, orange au-delà de 50 %, rouge au-delà de 80 %), à la fin de chaque rapport (pour qu'Opus
+délègue davantage quand elles se remplissent) et dans `task_list`. Les chiffres viennent de Claude Code
+lui-même, qui les passe à son programme de barre d'état ; maestro ne lit jamais ton jeton Claude.
+
+Branchement, une fois, dans `~/.claude/settings.json` :
+
+```json
+{ "statusLine": { "type": "command", "command": "node <dossier de maestro>/dist/statusline.js" } }
+```
+
+La barre d'état de Claude Code affiche alors, par exemple :
+`maestro ▶ Ajouter les tests · tour 2 · Max │ 5 h 42 % ↻17:30 · sem. 18 % ↻lun. 09:00`.
+
+- Les chiffres datent du dernier rafraîchissement de la barre d'état ; le tableau de bord indique l'heure du
+  relevé et le marque « ancien » au-delà de 30 minutes.
+- Il faut un abonnement Claude (Pro, Max…) : avec une clé API, Claude Code ne fournit pas de limites.
+- L'app de bureau montre aussi ces limites (page « Utilisation ») ; si elle n'exécute pas la barre d'état,
+  le relevé se fait quand tu utilises Claude Code dans un terminal.
+
 ## 9. Sécurité
 
 Les workers tournent **avec tes droits**. maestro applique des garde-fous, mais **ce n'est pas un bac à
