@@ -99,8 +99,8 @@ export function formatReport(t: Task, opts: { hint?: boolean; session?: string }
       `Vérification : \`${v.command}\` → ${v.passed ? 'OK' : v.timedOut ? 'DÉLAI DÉPASSÉ' : `ÉCHEC (code ${v.exitCode})`} · tentative ${v.attempt}/${1 + t.autoFixAttempts} · ${fmtDuration(v.durationMs)}`,
     );
     if (!v.passed && v.outputTail) lines.push('Sortie (fin) :', indent(redactSecrets(v.outputTail.slice(-3000))));
-  } else if (t.mode === 'code' && !t.verify && t.files.length) {
-    lines.push('', 'Vérification : aucune commande fournie — relis le diff des fichiers à risque.');
+  } else if (t.mode === 'code') {
+    lines.push('', t.verify ? 'Non vérifié par Maestro. Commande non exécutée.' : 'Non vérifié par Maestro. Aucune commande fournie.');
   }
 
   if (opts.hint !== false) {

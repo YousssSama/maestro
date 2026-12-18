@@ -336,6 +336,7 @@
       }
       case 'tool_result':
         if (e.name === 'finish') return '';
+        if (e.ok === null) return row('sys', '·', `<details><summary>sortie observée · ${esc(e.name)}</summary><pre>${esc(e.preview)}</pre></details>`);
         return row(e.ok ? 'ok' : 'err', e.ok ? '✓' : '✕', `<details><summary>${e.ok ? 'résultat' : 'erreur'} · ${esc(e.name)}</summary><pre>${esc(e.preview)}</pre></details>`);
       case 'assistant': return row('say', '✎', `<div class="say">${esc(e.text)}</div>`);
       case 'verify_start': return row('call', '▶', `Vérification (tentative ${e.attempt}) : <span class="arg">${esc(e.command)}</span>`);
@@ -405,7 +406,8 @@
         body += `<div class="block"><h3>Fichiers modifiés · <span class="plus">+${add}</span> <span class="minus">−${rem}</span></h3>${t.files.length ? `<table>${t.files.map((f) => { const k = f.status === 'created' ? 'A' : f.status === 'deleted' ? 'D' : 'M'; return `<tr><td style="width:28px"><span class="tag ${k}">${k}</span></td><td class="m">${esc(f.path)}</td><td class="num">${f.secret ? '<span class="muted">sensible · masqué</span>' : `<span class="plus">+${f.added}</span> <span class="minus">−${f.removed}</span>`}</td></tr>`; }).join('')}</table>` : '<span class="muted">Aucun.</span>'}${t.otherChanges.length ? `<p class="muted" style="margin:10px 0 0">Changés par des commandes : ${t.otherChanges.map(esc).join(', ')}</p>` : ''}</div>`;
       }
       if (v) body += `<div class="block"><h3>Vérification · tentative ${v.attempt}/${1 + t.autoFixAttempts}</h3><div><span class="arg" style="font-family:var(--mono)">$ ${esc(v.command)}</span> → <b class="${v.passed ? 'plus' : 'minus'}">${v.passed ? 'OK' : v.timedOut ? 'délai dépassé' : 'code ' + esc(v.exitCode)}</b> <span class="muted">· ${fmtDur(v.durationMs)}</span></div>${v.outputTail ? `<pre>${esc(v.outputTail)}</pre>` : ''}</div>`;
-      else if (t.verify) body += `<div class="block"><h3>Vérification</h3><span class="arg" style="font-family:var(--mono)">$ ${esc(t.verify)}</span> <span class="muted">· en attente</span></div>`;
+      else if (t.verify) body += `<div class="block"><h3>Vérification</h3><span class="arg" style="font-family:var(--mono)">$ ${esc(t.verify)}</span> <span class="muted">· ${active ? 'en attente' : 'non exécutée'}</span></div>`;
+      else if (t.mode === 'code' && !active) body += '<div class="block"><h3>Vérification</h3>Non vérifié par Maestro. Aucune commande fournie.</div>';
     }
     if (state.tab === 'diff') body = state.diffFor === t.id + ':' + t.updatedAt ? renderDiff(state.diff) : '<p class="muted">Chargement du diff…</p>';
     if (state.tab === 'brief') body = `<div class="block"><h3>Brief initial</h3><div class="prose">${esc(t.brief)}</div></div>${t.contextFiles && t.contextFiles.length ? `<div class="block"><h3>Fichiers préchargés</h3><div class="m">${t.contextFiles.map(esc).join('<br>')}</div></div>` : ''}`;
@@ -420,7 +422,7 @@
       ${t.worktree ? `<div class="reason">Worktree jetable : <span class="m">${esc(t.worktree.root)}</span> · base ${esc(t.worktree.head.slice(0, 10))}${t.worktree.dirtySource ? ' · ⚠ modifications non commitées absentes' : ''}</div>` : ''}
       <div class="grid">
         ${fbt ? `<div class="cell"><span>Tours Freebuff</span><b>${fb.turns}<small>${t.runs > 1 ? ' · ' + t.runs + ' passes' : ''} · ${t.steps} étapes</small></b></div>
-        <div class="cell"><span>Latence par tour</span><b>${lat ? fmtDur(Math.round(lat)) : '–'}</b><small>${fb.latenciesMs.length ? 'max ' + fmtDur(Math.max(...fb.latenciesMs)) : 'attendu : 5 à 60 s'}</small></div>
+        <div class="cell"><span>Latence par tour</span><b>${lat ? fmtDur(Math.round(lat)) : '–'}</b><small>${fb.latenciesMs.length ? 'max ' + fmtDur(Math.max(...fb.latenciesMs)) : 'aucune mesure'}</small></div>
         <div class="cell"><span>Durée</span><b>${fmtDur(elapsed(t))}</b></div>
         <div class="cell"><span>Session</span><b>${state.info && state.info.freebuff.remainingMs > 0 ? Math.round(state.info.freebuff.remainingMs / 60000) + ' min' : '–'}</b><small>${state.info ? state.info.freebuff.usedToday + (state.info.freebuff.perDay > 0 ? '/' + state.info.freebuff.perDay : '') + " ouverte(s) aujourd'hui" : ''}</small></div>
         <div class="cell"><span>Modèle</span><b title="conversation ${esc(fb.chatId || '')}">${esc(fb.model || t.model)}</b><small>réflexion ${esc(fb.effort || t.reasoning || '?')} · freebuff ${esc(fb.version || '')} · ${t.mode === 'code' ? 'écriture' : 'lecture seule'}</small></div>` : `<div class="cell"><span>Étapes</span><b>${t.steps}<small> / ${t.maxSteps}${t.runs > 1 ? ' · ' + t.runs + ' passes' : ''}</small></b><div class="progress"><i style="width:${stepsPct}%"></i></div></div>

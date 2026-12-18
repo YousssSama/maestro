@@ -120,7 +120,7 @@ function printEvent(e: StoredEvent): void {
       break;
     }
     case 'tool_result':
-      if (!e.ok) process.stdout.write(`    ${red('✕')} ${dim(String(e.preview).split('\n')[0]!.slice(0, 160))}\n`);
+      if (e.ok === false) process.stdout.write(`    ${red('✕')} ${dim(String(e.preview).split('\n')[0]!.slice(0, 160))}\n`);
       break;
     case 'assistant': {
       const text = String(e.text).trim().split('\n')[0]!.slice(0, 160);

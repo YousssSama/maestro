@@ -260,7 +260,7 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
         st.credits += digest.credits;
         for (const t of digest.tools) {
           d.event({ type: 'tool_call', id: t.id, name: t.name, args: toolArgs(t) });
-          d.event({ type: 'tool_result', id: t.id, name: t.name, ok: true, preview: short(t.output, 600) });
+          d.event({ type: 'tool_result', id: t.id, name: t.name, ok: null, preview: short(t.output, 600) });
         }
         if (digest.text) {
           task.summary = redactSecrets(digest.text);
