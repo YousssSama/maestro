@@ -308,7 +308,13 @@ export class TaskManager extends EventEmitter {
     return journal.diff(file?.trim() ? file.trim().replace(/\\/g, '/').replace(/^\.\//, '') : undefined);
   }
 
-  revert(id: string, force = false): { reverted: string[]; skipped: string[]; task: Task } {
+  previewRevert(id: string, force = false) {
+    const { task, reverted, skipped } = this.revert(id, force, true);
+    return { taskId: task.id, paths: reverted, skipped, uncovered: task.otherChanges,
+      removeWorktree: task.worktree && !skipped.length ? task.worktree.root : undefined };
+  }
+
+  revert(id: string, force = false, dryRun = false): { reverted: string[]; skipped: string[]; task: Task } {
     const task = this.mustGet(id);
     if (ACTIVE_STATUSES.has(task.status)) throw new TaskInputError(`La tâche ${task.id} est en cours : annule-la d'abord.`);
     const lockFile = path.join(this.locksDir, `${this.workspaceKey(task.workspace)}.lock`);
@@ -318,23 +324,24 @@ export class TaskManager extends EventEmitter {
       throw new TaskInputError('Impossible de verrouiller ce dossier pour annuler la tâche. Vérifie les tâches en cours.');
     }
     try {
-      return this.revertLocked(task, force);
+      return this.revertLocked(task, force, dryRun);
     } finally {
       fs.rmSync(lockFile, { force: true });
     }
   }
 
-  private revertLocked(task: Task, force: boolean) {
+  private revertLocked(task: Task, force: boolean, dryRun: boolean) {
     if (task.worktree) {
       if (!force && fs.existsSync(task.worktree.root)) {
         const journal = new Journal(this.store.dir(task.id), Workspace.open(task.workspace));
         const skipped = [...new Set([...journal.drifted(), ...worktreeDrift(task.worktree, journal.paths())])];
         if (skipped.length) {
-          this.event(task.id, { type: 'reverted', reverted: [], skipped });
+          if (!dryRun) this.event(task.id, { type: 'reverted', reverted: [], skipped });
           return { reverted: [], skipped, task };
         }
       }
       const reverted = task.files.map((f) => f.path);
+      if (dryRun) return { reverted, skipped: [], task };
       if (fs.existsSync(task.worktree.root)) removeWorktree(task.worktree);
       task.files = [];
       this.store.save(task);
@@ -343,7 +350,8 @@ export class TaskManager extends EventEmitter {
     }
     const ws = Workspace.open(task.workspace);
     const journal = new Journal(this.store.dir(task.id), ws);
-    const res = journal.revert(force);
+    const res = journal.revert(force, dryRun);
+    if (dryRun) return { ...res, task };
     task.files = journal.changes();
     this.store.save(task);
     this.event(task.id, { type: 'reverted', reverted: res.reverted, skipped: res.skipped });

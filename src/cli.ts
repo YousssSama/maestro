@@ -68,7 +68,7 @@ Tâches (sans passer par Claude)
   show <id>                   Rapport d'une tâche (id complet ou derniers caractères)
   diff <id> [chemin]          Diff des modifications d'une tâche
   continue <id> "<message>"   Relance le worker avec des consignes [--reasoning <niveau>]
-  revert <id> [--force]       Annule les modifications d'une tâche
+  revert <id> [--dry-run] [--force]       Annule les modifications d'une tâche
   cancel <id>                 Annule une tâche en cours
 
 Configuration : MAESTRO_DEFAULT_PROVIDER (freebuff par défaut), MAESTRO_FREEBUFF_MODEL,
@@ -85,7 +85,7 @@ function parseArgs(argv: string[]): Parsed {
   const positional: string[] = [];
   const flags: Record<string, string | boolean> = {};
   const short: Record<string, string> = { w: 'workspace', h: 'help', v: 'version' };
-  const booleans = new Set(['readonly', 'force', 'help', 'version', 'no-dashboard', 'worktree']);
+  const booleans = new Set(['readonly', 'force', 'help', 'version', 'no-dashboard', 'worktree', 'dry-run']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === '--') {
@@ -477,6 +477,10 @@ async function main(): Promise<number> {
       return 0;
     }
     case 'revert': {
+      if (p.flags['dry-run']) {
+        process.stdout.write(JSON.stringify(manager.previewRevert(id, Boolean(p.flags.force)), null, 2) + '\n');
+        return 0;
+      }
       const r = manager.revert(id, Boolean(p.flags.force));
       process.stdout.write(`${r.reverted.length} fichier(s) restauré(s)${r.reverted.length ? ` : ${r.reverted.join(', ')}` : ''}\n`);
       if (r.skipped.length) process.stdout.write(`${yellow('Ignorés')} (retouche ou restauration incertaine) : ${r.skipped.join(', ')}\n`);

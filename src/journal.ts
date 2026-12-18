@@ -222,7 +222,7 @@ export class Journal {
     return out;
   }
 
-  revert(force = false): { reverted: string[]; skipped: string[] } {
+  revert(force = false, dryRun = false): { reverted: string[]; skipped: string[] } {
     const reverted: string[] = [];
     const skipped: string[] = [];
     for (const rel of this.paths()) {
@@ -240,20 +240,26 @@ export class Journal {
       }
       if (before === null) {
         if (current !== null) {
-          fs.rmSync(abs, { force: true });
-          removeEmptyParents(path.dirname(abs), this.ws.root);
+          if (!dryRun) {
+            fs.rmSync(abs, { force: true });
+            removeEmptyParents(path.dirname(abs), this.ws.root);
+          }
           reverted.push(rel);
         }
       } else if (current === null || !before.equals(current)) {
-        fs.mkdirSync(path.dirname(abs), { recursive: true });
-        fs.writeFileSync(abs, before);
+        if (!dryRun) {
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(abs, before);
+        }
         reverted.push(rel);
       }
-      delete this.index[rel];
-      this.sensitive.delete(rel);
+      if (!dryRun) {
+        delete this.index[rel];
+        this.sensitive.delete(rel);
+      }
     }
     // Les entrées ignorées conservent leur empreinte, y compris au prochain revert.
-    this.save();
+    if (!dryRun) this.save();
     return { reverted, skipped };
   }
 }

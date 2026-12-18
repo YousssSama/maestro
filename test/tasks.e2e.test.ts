@@ -202,6 +202,10 @@ describe('TaskManager — bout en bout avec un faux fournisseur', () => {
     // La relance réutilise tout l'historique (le brief initial est toujours là).
     expect(mock.requests[before]!.messages[1]!.content).toContain('Crée a.txt');
 
+    const preview = manager.previewRevert(t.id);
+    expect(preview.paths).toEqual(['a.txt', 'b.txt']);
+    expect(manager.previewRevert(t.id)).toEqual(preview);
+    expect(fs.existsSync(path.join(ws, 'b.txt'))).toBe(true);
     const r = manager.revert(t.id);
     expect(r.reverted.sort()).toEqual(['a.txt', 'b.txt']);
     expect(fs.readdirSync(ws)).toEqual([]);

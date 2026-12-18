@@ -197,7 +197,7 @@ Ensuite, Opus décide de la suite :
 | `delegate_batch` | lancer un lot avec dépendances ou consulter son `batch_id` |
 | `task_diff` | relire le diff, éventuellement d'un seul fichier (`path`) pour économiser des tokens |
 | `task_continue` | renvoyer des corrections précises au même worker (Freebuff : même conversation, `--continue`) |
-| `task_revert` | restaurer les fichiers couverts ou supprimer le worktree après contrôle |
+| `task_revert` | prévisualiser avec `dry_run: true` (`maestro revert <id> --dry-run`), puis restaurer les fichiers couverts ou supprimer le worktree après contrôle |
 | `task_wait` | attendre une tâche lancée en arrière-plan (`wait_seconds: 0`) |
 | `task_cancel` | arrêter une tâche en cours (Freebuff : Échap, puis arrêt propre) |
 | `task_list` | historique, décompte des sessions Freebuff, URL du tableau de bord |

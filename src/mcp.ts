@@ -252,12 +252,14 @@ Consulte maestro_capabilities pour choisir les paramètres. Les écritures dans 
         "Restaure les fichiers couverts par le journal ou supprime le worktree de la tâche. Préserve les retouches externes par défaut. Les chemins ignorés, les originaux sensibles et les changements hors journal peuvent nécessiter une intervention manuelle.",
       inputSchema: {
         task_id: z.string(),
+        dry_run: z.boolean().optional().describe('Prévisualiser les chemins restaurés, ignorés, hors journal et la suppression éventuelle du worktree.'),
         force: z.boolean().optional().describe('Destructif. Autorisation explicite requise pour écraser les retouches ou supprimer un worktree modifié.'),
       },
       annotations: { destructiveHint: true },
     },
     async (args) => {
       try {
+        if (args.dry_run) return text(JSON.stringify(manager.previewRevert(args.task_id, args.force)));
         const r = manager.revert(args.task_id, args.force ?? false);
         const lines = [`Tâche ${r.task.id} : ${r.reverted.length} fichier(s) restauré(s).`];
         if (r.reverted.length) lines.push(...r.reverted.map((p) => `  ↺ ${p}`));
