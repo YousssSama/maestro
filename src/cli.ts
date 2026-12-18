@@ -44,6 +44,7 @@ Commandes principales
   capabilities                Capacités locales et limites en JSON, sans session distante
   batch <lot.json>            Exécuter un graphe de tâches et afficher le bilan JSON
   batch-status <id>           Consulter un lot sans le relancer
+  resume <id>                 Reprendre au dernier point enregistré
   status                      Workers, sessions et tâches récentes
   freebuff login <n>          Connexion interactive du profil n
   freebuff unblock <n>        Remettre un profil en service après intervention
@@ -493,6 +494,10 @@ async function main(): Promise<number> {
       const final = await manager.wait(t.id, 15_000);
       process.stdout.write(`${final.id} : ${final.status}\n`);
       return ACTIVE_STATUSES.has(final.status) ? 1 : 0;
+    }
+    case 'resume': {
+      const t = manager.resume(id);
+      return follow(manager, store, t.id);
     }
     case 'continue': {
       const message = p.positional.join(' ').trim();

@@ -211,13 +211,13 @@ export class Journal {
     for (const rel of this.paths()) {
       const e = this.index[rel]!;
       const abs = this.regularPath(rel);
-      if (!abs || e.settled === undefined) {
+      if (!abs) {
         out.push(rel);
         continue;
       }
       const buf = readOrNull(abs);
       const now = buf === null ? null : sha(buf);
-      if (now !== e.settled) out.push(rel);
+      if (now !== (e.settled === undefined ? e.blob ?? null : e.settled)) out.push(rel);
     }
     return out;
   }

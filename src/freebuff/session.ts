@@ -110,6 +110,7 @@ export interface TurnOptions {
   /** Ce que signifie l'atteinte de la limite : délai du tour, ou frontière de la session d'une heure. */
   deadlineReason: 'timeout' | 'session_boundary';
   signal: AbortSignal;
+  onBeforeSubmit?: (usersBefore: number) => void;
   onSubmitted?: () => void;
   onEvent?: (e: FbEvent) => void;
 }
@@ -284,10 +285,10 @@ export class FreebuffSession {
     for (let i = 0; i < 30 && inputIsEmpty(this.pty.screen()); i++) await sleep(100);
     await sleep(250);
     this.checkInput(true);
+    o.onBeforeSubmit?.(usersBefore);
     this.pty.write('\r');
     o.onSubmitted?.();
 
-    let resent = false;
     let status: TurnResultStatus | null = null;
     let detail: string | undefined;
     for (;;) {
@@ -299,12 +300,6 @@ export class FreebuffSession {
       const scr = this.pty.screen();
       const info = classifyScreen(scr);
       if (BLOCKING_STATES.has(info.state)) throw new FreebuffBlocked(info.state, describeBlock(info));
-      // Entrée perdue (rare) : le texte est encore dans la zone de saisie et rien n'est parti.
-      if (!o.signal.aborted && !tracker.started && !resent && now - submittedAt > 5000 && !inputIsEmpty(scr) && info.state !== 'starting' && info.state !== 'busy') {
-        this.checkInput(true);
-        this.pty.write('\r');
-        resent = true;
-      }
       if (o.signal.aborted) {
         await this.interrupt(tracker, tail, o.onEvent);
         status = 'cancelled';

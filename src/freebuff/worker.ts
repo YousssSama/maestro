@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { MaestroConfig } from '../config.js';
 import { gitDelta, gitSnapshot } from '../gitdelta.js';
@@ -219,7 +220,16 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
         deadline,
         deadlineReason: deadline === windowEnd && windowEnd < turnDeadline ? 'session_boundary' : 'timeout',
         signal,
-        onSubmitted: () => { submitted = true; },
+        onBeforeSubmit: (usersBefore) => {
+          st.submission = { phase: 'sending', turn: turnNo, usersBefore, hash: createHash('sha256').update(prompt).digest('hex') };
+          d.update(task);
+        },
+        onSubmitted: () => {
+          submitted = true;
+          st.turns = turnNo;
+          st.submission!.phase = 'sent';
+          d.update(task);
+        },
         onEvent: (e: FbEvent) => {
           if (e.kind === 'step_start') {
             task.steps += 1;
@@ -303,6 +313,10 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
         warn('Fichier sensible modifié. Contenu masqué, original non enregistré sur disque.');
       }
       if (needsReview) task.reviewRequired = true;
+      if (result.status === 'completed' && st.submission) {
+        st.submission.phase = 'answered';
+        st.pendingPrompt = undefined;
+      }
       task.warnings = [...warnings];
       d.update(task);
       d.event({

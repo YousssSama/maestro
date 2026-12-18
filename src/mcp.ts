@@ -194,6 +194,21 @@ Consulte maestro_capabilities pour choisir les paramètres. Les écritures dans 
   );
 
   server.registerTool(
+    'task_resume',
+    {
+      title: 'Reprendre depuis le dernier point enregistré',
+      description: 'Après interruption ou blocage, reprend un envoi préparé ou retrouve la réponse locale. Aucun renvoi en cas de doute. Utilise task_continue pour de nouvelles consignes.',
+      inputSchema: { task_id: z.string(), wait_seconds: waitSchema },
+    },
+    async (args, extra) => {
+      try {
+        const task = manager.resume(args.task_id);
+        return text(report(await manager.wait(task.id, (args.wait_seconds ?? 240) * 1000, progressReporter(extra as Extra))));
+      } catch (err) { return fail(err); }
+    },
+  );
+
+  server.registerTool(
     'task_continue',
     {
       title: 'Renvoyer la tâche au worker avec des consignes',

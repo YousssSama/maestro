@@ -196,6 +196,7 @@ Ensuite, Opus décide de la suite :
 | `maestro_capabilities` | consulter la configuration active et la disponibilité locale |
 | `delegate_batch` | lancer un lot avec dépendances ou consulter son `batch_id` |
 | `task_diff` | relire le diff, éventuellement d'un seul fichier (`path`) pour économiser des tokens |
+| `task_resume` | reprendre après interruption (`maestro resume <id>`) ou récupérer une réponse sans nouvel envoi |
 | `task_continue` | renvoyer des corrections précises au même worker (Freebuff : même conversation, `--continue`) |
 | `task_revert` | prévisualiser avec `dry_run: true` (`maestro revert <id> --dry-run`), puis restaurer les fichiers couverts ou supprimer le worktree après contrôle |
 | `task_wait` | attendre une tâche lancée en arrière-plan (`wait_seconds: 0`) |
@@ -433,6 +434,12 @@ Maestro refuse `verify` en lecture seule, y compris à la reprise.
 **Arrêt en cours de tour.** Maestro relève les processus enfants avant Échap, limite l’attente,
 puis tente d’arrêter l’arbre et les enfants encore visibles. Un processus qui s’est détaché
 avant le relevé peut échapper à cet arrêt. Le diff partiel est conservé.
+
+**Après un arrêt imprévu.** `task_resume` reprend un message encore en préparation ou une étape API enregistrée.
+Pour Freebuff, Maestro enregistre une empreinte et la position du tour avant Entrée. Si l’envoi
+a pu avoir lieu, il recherche la réponse dans la conversation du profil associé. Un tour retrouvé
+ou incertain reste à relire, sans nouvelle soumission. Les écritures sans bilan final restent
+incertaines. Vérifie le diff avant de donner une nouvelle consigne avec `task_continue`.
 
 **Annulation et reprise.** `task_revert` préserve les fichiers retouchés après la tâche, même en cas
 d’annulations successives. La reprise s’arrête si les fichiers suivis ont changé. Une nouvelle tâche

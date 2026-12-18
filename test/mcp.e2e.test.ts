@@ -52,7 +52,7 @@ describe('Serveur MCP (processus réel, transport stdio)', () => {
 
   it('expose les outils de délégation et de contrôle', async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['delegate', 'delegate_batch', 'maestro_capabilities', 'task_cancel', 'task_continue', 'task_diff', 'task_list', 'task_revert', 'task_wait']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['delegate', 'delegate_batch', 'maestro_capabilities', 'task_cancel', 'task_continue', 'task_diff', 'task_list', 'task_resume', 'task_revert', 'task_wait']);
     const delegate = tools.find((t) => t.name === 'delegate')!;
     expect(Object.keys(delegate.inputSchema.properties ?? {})).toEqual(
       expect.arrayContaining(['task', 'workspace', 'verify', 'mode', 'context_files', 'wait_seconds']),

@@ -13,6 +13,8 @@ import { freebuffBrief, freebuffFollowUp } from './freebuff/prompts.js';
 import { FreebuffUnavailable, resolveFreebuff } from './freebuff/resolve.js';
 import { emptyFreebuffState, runFreebuffRun } from './freebuff/worker.js';
 import { gitDelta, gitSnapshot } from './gitdelta.js';
+import { tryAcquireFreebuff } from './freebuff/lock.js';
+import { recoverAnswer } from './recovery.js';
 import { Journal } from './journal.js';
 import { checkCommand } from './policy.js';
 import { buildBrief, systemPrompt, verifyFailedMessage } from './prompts.js';
@@ -170,6 +172,7 @@ export class TaskManager extends EventEmitter {
       task.reasoning = reasoning || this.cfg.freebuff.reasoning;
       task.freebuff = {
         ...emptyFreebuffState(),
+        submission: { phase: 'prepared', turn: 1 },
         pendingKind: 'brief',
         pendingPrompt: freebuffBrief({ task: task.brief, mode, verify: task.verify, contextFiles, workspace: ws.root }),
       };
@@ -184,6 +187,7 @@ export class TaskManager extends EventEmitter {
       { role: 'system', content: systemPrompt({ mode, shell, workspace: ws.root }) },
       { role: 'user', content: buildBrief({ task: task.brief, verify: task.verify, contextFiles: task.contextFiles, ws }) },
     ];
+    task.apiPhase = 'prepared';
     this.store.save(task);
     this.store.saveMessages(task.id, messages);
     this.event(task.id, { type: 'created', title: task.title, mode, model: task.model });
@@ -192,7 +196,66 @@ export class TaskManager extends EventEmitter {
     return task;
   }
 
+  private transition(id: string, fn: (t: Task) => Task): Task {
+    const full = this.mustGet(id).id;
+    const lease = tryAcquireFreebuff(path.join(this.locksDir, 'transition-' + full + '.lock'), full);
+    if (!lease) throw new TaskInputError('Reprise déjà en cours.');
+    try { return fn(this.mustGet(full)); } finally { lease.release(); }
+  }
+
+  resume(id: string): Task {
+    this.store.reapOrphans();
+    return this.transition(id, (task) => {
+      if (!['interrupted', 'blocked'].includes(task.status) || this.running.has(task.id)) {
+        throw new TaskInputError('La reprise sans consigne nécessite une tâche interrompue ou bloquée.');
+      }
+      const st = task.freebuff;
+      const phase = st?.submission?.phase ?? task.apiPhase;
+      const prepared = phase === 'prepared' || (task.provider !== 'freebuff' && phase === 'checkpoint');
+      if (!prepared) {
+        const answered = phase === 'answered' || recoverAnswer(this.cfg, task);
+        task.status = 'blocked';
+        task.reviewRequired = true;
+        task.reason = answered
+          ? 'Réponse récupérée sans nouvel envoi. Bilan à vérifier avant de poursuivre.'
+          : 'Exécution incertaine. Aucun renvoi automatique. Examine le diff et donne une consigne explicite.';
+        if (task.mode === 'code') {
+          const journal = new Journal(this.store.dir(task.id), Workspace.open(task.workspace));
+          task.files = journal.changes();
+        }
+        this.update(task);
+        this.event(task.id, { type: 'recovery', answered, message: task.reason });
+        return task;
+      }
+      this.assertNoDrift(task);
+      if (task.reviewRequired) throw new TaskInputError('Examine les alertes et donne une consigne explicite.');
+      let job: Job;
+      if (task.provider === 'freebuff') {
+        this.assertFreebuffReady();
+        if (!st?.pendingPrompt) throw new TaskInputError('Aucun message à reprendre.');
+        job = { kind: 'freebuff' };
+      } else {
+        this.assertProviderReady(providerFor(this.cfg, task.provider));
+        const messages = this.store.loadMessages(task.id);
+        if (!messages.length) throw new TaskInputError('Historique indisponible.');
+        job = { kind: 'api', messages: repairHistory(messages) };
+      }
+      task.runs++;
+      task.ownerPid = process.pid;
+      task.status = 'queued';
+      task.reason = task.endedAt = undefined;
+      this.store.save(task);
+      this.event(task.id, { type: 'resumed', run: task.runs });
+      void this.execute(task.id, job);
+      return task;
+    });
+  }
+
   continue(id: string, message: string, opts: { verify?: string | null; maxSteps?: number; reasoning?: string } = {}): Task {
+    return this.transition(id, () => this.continueLocked(id, message, opts));
+  }
+
+  private continueLocked(id: string, message: string, opts: { verify?: string | null; maxSteps?: number; reasoning?: string } = {}): Task {
     const reasoning = opts.reasoning?.trim().toLowerCase();
     if (reasoning && !isReasoningChoice(reasoning)) {
       throw new TaskInputError(`Niveau de réflexion inconnu : "${opts.reasoning}" (attendu : ${REASONING_CHOICES.join(', ')}).`);
@@ -217,11 +280,13 @@ export class TaskManager extends EventEmitter {
       const st = (task.freebuff ??= emptyFreebuffState());
       const followUp = freebuffFollowUp(message.trim(), task.verify);
       // Brief jamais parvenu à Freebuff (blocage au démarrage) : on le renvoie avec le suivi.
+      const unsent = st.turns === 0 && st.submission?.phase === 'prepared';
       st.pendingPrompt =
-        st.turns === 0
+        unsent
           ? `${freebuffBrief({ task: task.brief, mode: task.mode, verify: task.verify, contextFiles: task.contextFiles, workspace: task.workspace })}\n\n${followUp}`
           : followUp;
-      st.pendingKind = st.turns === 0 ? 'brief' : 'followup';
+      st.pendingKind = unsent ? 'brief' : 'followup';
+      st.submission = { phase: 'prepared', turn: st.turns + 1 };
       this.store.save(task);
       this.event(task.id, { type: 'continued', message: message.trim().slice(0, 2000), run: task.runs });
       void this.execute(task.id, { kind: 'freebuff' });
@@ -231,6 +296,7 @@ export class TaskManager extends EventEmitter {
     let content = `Follow-up from the orchestrator after reviewing your work:\n\n${message.trim()}`;
     if (task.verify) content += `\n\nAcceptance check (run automatically when you call finish): ${task.verify}`;
     messages.push({ role: 'user', content });
+    task.apiPhase = 'prepared';
     this.store.save(task);
     this.store.saveMessages(task.id, messages);
     this.event(task.id, { type: 'continued', message: message.trim().slice(0, 2000), run: task.runs });
@@ -596,6 +662,10 @@ export class TaskManager extends EventEmitter {
         this.event(task.id, { type: 'step', step: task.steps });
         return;
       }
+      if (e.type === 'tool_call') {
+        task.apiPhase = 'tool';
+        this.update(task);
+      }
       this.event(task.id, e);
     };
 
@@ -612,7 +682,10 @@ export class TaskManager extends EventEmitter {
         onUsage: (u) => {
           task.usage = addUsage(task.usage, u);
         },
-        onCheckpoint: () => {
+        onCheckpoint: (final) => {
+          task.apiPhase = final ? 'answered' : 'checkpoint';
+          if (final) task.summary = final;
+          journal.settle();
           this.store.saveMessages(task.id, messages);
           task.files = journal.changes();
           this.update(task);

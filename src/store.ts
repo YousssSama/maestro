@@ -25,6 +25,7 @@ export interface VerifyResult {
 export interface FreebuffTaskState {
   workerId?: number;
   blockKind?: string;
+  submission?: { phase: 'prepared' | 'sending' | 'sent' | 'answered'; turn: number; usersBefore?: number; hash?: string };
   /** Conversation Freebuff (reprise par freebuff --continue <chatId>). */
   chatId?: string;
   version?: string;
@@ -41,6 +42,7 @@ export interface FreebuffTaskState {
 }
 
 export interface Task {
+  apiPhase?: 'prepared' | 'tool' | 'checkpoint' | 'answered';
   batch?: { id: string; key: string; dependsOn: string[] };
   id: string;
   title: string;

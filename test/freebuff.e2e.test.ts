@@ -124,6 +124,41 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(done.files.map((f) => f.path).sort()).toEqual(['a.txt', 'b.txt']);
   });
 
+  it('après un crash, retrouve le tour envoyé sans le rejouer et suspend un envoi ambigu', async () => {
+    const t = await run({ task: '@write a.txt one', workspace: ws });
+    const checkpoint = t.freebuff!.submission!;
+    expect(checkpoint.phase).toBe('answered');
+    const before = events(t.id).filter((e) => e.type === 'turn_start').length;
+    const store = new TaskStore(home);
+    for (const ambiguous of [false, true]) {
+      t.ownerPid = 999_999;
+      t.status = 'running';
+      t.summary = undefined;
+      checkpoint.phase = 'sending';
+      if (ambiguous) checkpoint.hash = 'inconnu';
+      store.save(t);
+      const restarted = new TaskManager(cfg, store);
+      const result = restarted.resume(t.id);
+      expect(result.status).toBe('blocked');
+      expect(result.reviewRequired).toBe(true);
+      if (ambiguous) expect(result.reason).toMatch(/incertaine/);
+      else expect(result.summary).toContain('Fake done');
+      expect(events(t.id).filter((e) => e.type === 'turn_start')).toHaveLength(before);
+    }
+  });
+
+  it('reprend un brief bloqué avant le premier envoi', async () => {
+    process.env.FAKE_FB_START = 'login';
+    const blocked = await run({ task: '@write retry.txt ok', workspace: ws });
+    expect(blocked.status).toBe('blocked');
+    delete process.env.FAKE_FB_START;
+    manager.resume(blocked.id);
+    const done = await manager.wait(blocked.id, 30_000);
+    expect(done.status).toBe('done');
+    expect(done.freebuff!.turns).toBe(1);
+    expect(workers(cfg)[0]!.paused).toBe(false);
+  }, 45_000);
+
   it('jeton absent : refus immédiat, sans lancer Freebuff', () => {
     fs.rmSync(path.join(fbHome, 'credentials.json'));
     expect(() => manager.start({ task: '@write x.txt x', workspace: ws })).toThrow(/pas connecté/);

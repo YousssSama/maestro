@@ -29,7 +29,7 @@ export interface WorkerOptions {
   onEvent: (e: WorkerEvent) => void;
   onUsage: (u: Usage) => void;
   /** Appelé après chaque étape (persistance). */
-  onCheckpoint?: () => void;
+  onCheckpoint?: (final?: string) => void;
 }
 
 function parseArgs(raw: string): { args: Record<string, unknown>; error?: string } {
@@ -153,7 +153,7 @@ export async function runWorker(o: WorkerOptions): Promise<WorkerOutcome> {
       }
       if (text) {
         // Le modèle a répondu en texte sans appeler finish : on considère que c'est son rapport final.
-        o.onCheckpoint?.();
+        o.onCheckpoint?.(text);
         return outcome('finished', text);
       }
       if (++emptyReplies >= 3) return outcome('error', lastText, 'Le modèle renvoie des réponses vides');
@@ -209,7 +209,7 @@ export async function runWorker(o: WorkerOptions): Promise<WorkerOutcome> {
         return outcome('stuck', await finalSummary(o, 'stuck repeating the same action'), `Boucle : ${name} répété ${repeats} fois`);
       }
     }
-    o.onCheckpoint?.();
+    o.onCheckpoint?.(finish?.summary);
     if (o.signal.aborted) return outcome('cancelled', lastText, 'Annulée');
     if (finish) return outcome(finish.status === 'blocked' ? 'blocked' : 'finished', finish.summary);
   }
