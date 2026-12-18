@@ -11,7 +11,8 @@
     "dist",
     "assets",
     "skills",
-    "README.md"
+    "README.md",
+    "NOUVEAUTES.md"
   ],
   "engines": {
     "node": ">=20"

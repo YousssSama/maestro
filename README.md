@@ -480,6 +480,20 @@ npm test           # compilation + 90 tests (le test réel est ignoré sans MAES
 $env:MAESTRO_E2E_FREEBUFF = "1"; npx vitest run test/freebuff.real.test.ts
 ```
 
+### Nouveautés (à chaque commit)
+
+Le tableau de bord a un onglet « Nouveautés » alimenté par [NOUVEAUTES.md](NOUVEAUTES.md). Quand un commit
+change quelque chose pour l'utilisateur, ajoute une ligne sous la date du jour (la plus récente en haut) :
+
+```markdown
+## 2026-12-18
+- Nouveau : tes limites Claude (5 h et semaine) s'affichent dans le tableau de bord.
+- Amélioré : … · Corrigé : … · Retiré : …
+```
+
+Une phrase courte, sans jargon, sur ce que l'utilisateur voit ou peut faire. Rien pour un changement purement
+interne (refactorisation, tests, typage). `npm test` vérifie le format.
+
 ## 13. Limites connues
 
 - **Freebuff n'a pas d'interface programmable** : maestro dépend du format de son journal, de ses fichiers

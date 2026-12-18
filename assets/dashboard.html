@@ -145,6 +145,18 @@
   .warnbox b { display: block; margin-bottom: 4px; }
   .warnbox li { margin: 2px 0; font-size: 12.5px; word-break: break-all; }
   .lvl-ok { color: #16a34a; } .lvl-mid { color: #d97706; } .lvl-high { color: #dc2626; }
+  .newsbtn { cursor: pointer; font: inherit; font-size: 12px; }
+  .newsbtn:hover { border-color: var(--accent); color: var(--text); }
+  .newsbtn .n { background: var(--accent); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 11px; font-weight: 600; }
+  .news { max-width: 780px; padding: 26px 30px; }
+  .news h2 { margin: 0 0 4px; font-size: 18px; }
+  .news > p { margin: 0 0 16px; color: var(--muted); }
+  .news h3 { margin: 20px 0 8px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }
+  .news ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .news li { display: flex; gap: 12px; align-items: baseline; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  .news li.new { border-left: 3px solid var(--accent); padding-left: 12px; }
+  .news .kind { flex: none; min-width: 70px; text-align: center; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; }
+  .k-nouveau { color: #16a34a; } .k-ameliore { color: #2563eb; } .k-corrige { color: #d97706; } .k-retire { color: var(--muted); }
   .fbtag { font-size: 10.5px; font-weight: 650; letter-spacing: .02em; color: #7c3aed; }
   @media (max-width: 860px) { main { grid-template-columns: 1fr; } aside { max-height: 40vh; } .stats { display: none; } }
 </style>
@@ -159,6 +171,7 @@
     <span class="pill" id="provider"><span class="dot" id="keydot"></span><span id="providerText">…</span></span>
     <span class="pill" id="fbpill" title=""><span class="dot" id="fbdot"></span><span id="fbText">Freebuff…</span></span>
     <span class="pill" id="claudepill" title=""><span id="claudeText">Claude…</span></span>
+    <button class="pill newsbtn" id="newsbtn" type="button" title="Nouveautés de maestro">Nouveautés <span class="n" id="newsN" hidden></span></button>
     <div class="stats">
       <div class="stat"><b id="stActive">–</b><span>Actives</span></div>
       <div class="stat"><b id="stTotal">–</b><span>Tâches</span></div>
@@ -235,6 +248,48 @@
       pill.title = [u.fiveHour ? 'Session 5 h : ' + u.fiveHour.usedPercent + ' % · remise à zéro ' + whenReset(u.fiveHour.resetsAt) : '', u.sevenDay ? 'Semaine : ' + u.sevenDay.usedPercent + ' % · remise à zéro ' + whenReset(u.sevenDay.resetsAt) : '', 'Relevé : ' + new Date(u.updatedAt).toLocaleString('fr-FR')].filter(Boolean).join('\n');
     } catch { /* hors ligne */ }
   }
+
+  // Nouveautés (NOUVEAUTES.md) : ce qui change pour l'utilisateur, en clair.
+  const NEWS_KEY = 'maestro.nouveautes.vues';
+  const KIND_CLASS = { 'Nouveau': 'k-nouveau', 'Amélioré': 'k-ameliore', 'Corrigé': 'k-corrige', 'Retiré': 'k-retire' };
+  const newsKey = (e, it) => e.date + '|' + it.kind + '|' + it.text;
+  const newsSeen = () => { try { return new Set(JSON.parse(localStorage.getItem(NEWS_KEY) || '[]')); } catch { return new Set(); } };
+  const inlineMd = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  let news = { entries: [] };
+  let newsUnseen = new Set();
+  async function loadNews() {
+    try { news = await getJSON('/api/changelog'); } catch { /* hors ligne */ }
+    const seen = newsSeen();
+    const unseen = (news.entries || []).flatMap((e) => e.items.map((it) => newsKey(e, it))).filter((k) => !seen.has(k)).length;
+    const n = $('#newsN');
+    n.textContent = String(unseen);
+    n.hidden = unseen === 0;
+    $('#newsbtn').title = unseen ? unseen + ' nouveauté(s) depuis ta dernière visite' : 'Nouveautés de maestro';
+  }
+  function renderNews() {
+    const entries = news.entries || [];
+    const day = (d) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+    $('#detail').innerHTML = '<div class="news"><h2>Nouveautés</h2><p>Ce qui change pour toi à chaque mise à jour de maestro. Les nouveautés depuis ta dernière visite sont surlignées.</p>'
+      + (entries.length ? entries.map((e) => '<h3>' + esc(day(e.date)) + (e.title ? ' · ' + esc(e.title) : '') + '</h3><ul>'
+        + e.items.map((it) => '<li' + (newsUnseen.has(newsKey(e, it)) ? ' class="new"' : '') + '><span class="kind ' + (KIND_CLASS[it.kind] || '') + '">' + esc(it.kind) + '</span><span>' + inlineMd(it.text) + '</span></li>').join('')
+        + '</ul>').join('') : '<p class="empty">Aucune nouveauté enregistrée.</p>')
+      + '</div>';
+  }
+  async function openNews() {
+    state.view = 'news';
+    state.selected = null;
+    state.detail = null;
+    history.replaceState(null, '', '#nouveautes');
+    renderList();
+    await loadNews();
+    const seen = newsSeen();
+    const all = (news.entries || []).flatMap((e) => e.items.map((it) => newsKey(e, it)));
+    newsUnseen = new Set(all.filter((k) => !seen.has(k)));
+    renderNews();
+    try { localStorage.setItem(NEWS_KEY, JSON.stringify(all)); } catch { /* stockage indisponible */ }
+    $('#newsN').hidden = true;
+  }
+  $('#newsbtn').addEventListener('click', openNews);
 
   function matches(t) {
     if (state.filter === 'active' && !ACTIVE.has(t.status)) return false;
@@ -384,7 +439,7 @@
       state.tasks = r.tasks;
       renderStats();
       renderList();
-      if (!state.selected && r.tasks.length) select(r.tasks[0].id);
+      if (!state.selected && state.view !== 'news' && r.tasks.length) select(r.tasks[0].id);
     } catch { /* serveur arrêté */ }
   }
 
@@ -423,6 +478,7 @@
   }
 
   function select(id) {
+    state.view = null;
     state.selected = id;
     state.detail = null;
     syncHash();
@@ -433,7 +489,8 @@
   // Lien direct : #<id>/<onglet>
   (() => {
     const [id, tab] = decodeURIComponent(location.hash.slice(1)).split('/');
-    if (id) state.selected = id;
+    if (id === 'nouveautes') state.view = 'news';
+    else if (id) state.selected = id;
     if (['activity', 'screen', 'report', 'diff', 'brief'].includes(tab)) state.tab = tab;
   })();
 
@@ -461,6 +518,7 @@
   setInterval(loadInfo, 15000);
   loadClaude();
   setInterval(loadClaude, 30000);
+  if (state.view === 'news') openNews(); else loadNews();
   // Écran Freebuff en direct (1 s) pendant une tâche active.
   setInterval(async () => { const s = state.tasks.find((t) => t.id === state.selected); if (state.tab === 'screen' && s && ACTIVE.has(s.status)) { await loadScreen(); renderDetail(); } }, 1000);
   setInterval(() => { const s = state.tasks.find((t) => t.id === state.selected); if (s && ACTIVE.has(s.status)) refreshDetail(true); else refreshDetail(false); }, 1500);

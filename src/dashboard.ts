@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { readChangelog } from './changelog.js';
 import { readClaudeUsage } from './claudeusage.js';
 import type { MaestroConfig } from './config.js';
 import { authStatus } from './freebuff/auth.js';
@@ -61,6 +62,11 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
       if (req.method === 'GET' && url.pathname === '/api/claude-usage') {
         // Limites Claude (5 h, semaine) relevées par la barre d'état de Claude Code (dist/statusline.js).
         return send(res, 200, readClaudeUsage(o.cfg.home));
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/changelog') {
+        // Nouveautés (NOUVEAUTES.md), relues à chaque appel : une entrée ajoutée s'affiche sans redémarrer.
+        return send(res, 200, readChangelog());
       }
 
       if (req.method === 'GET' && parts[1] === 'info') {
