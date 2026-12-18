@@ -80,6 +80,8 @@
   .nextrun[hidden] { display:none; }
   .nextrun label { display:grid; gap:4px; flex:1 1 180px; color:var(--muted); font-size:12px; }
   .nextrun select { color:var(--text); background:var(--bg); padding:7px; border:1px solid var(--line); border-radius:7px; }
+  .nextrun select:disabled { opacity:.75; }
+  .nextrun .note { flex:1 1 100%; margin:0; color:var(--muted); font-size:12px; }
   @keyframes pulse { 50% { opacity: 0.25; } }
 
   section.detail { overflow: auto; min-height: 0; }
@@ -295,6 +297,7 @@
   <div class="nextrun" id="nextRun" hidden>
     <label>Réflexion de la relance <select id="nextReasoning"></select></label>
     <label>Modèle de la relance <select id="nextModel"></select></label>
+    <p class="note" id="nextModelNote"></p>
   </div>
   <label id="reviewLabel"><input id="review" type="checkbox"> J’ai examiné les alertes, le diff et la commande de vérification.</label>
   <p id="actionError" role="alert"></p>
@@ -737,14 +740,36 @@
   const confirmLabels = { steer: 'Envoyer au prochain tour' };
   let caps;
   async function nextRunOptions(t) {
-    // Réglages appliqués à la relance : niveau de réflexion et modèle Freebuff (liste locale, sans requête au fournisseur).
-    caps ??= await getJSON('/api/capabilities').catch(() => null);
+    // Réglages appliqués à la relance : niveau de réflexion et modèle Freebuff (état local, sans requête au fournisseur).
+    caps = await getJSON('/api/capabilities').catch(() => caps);
     const fb = caps?.freebuff;
     const option = (v, l) => '<option value="' + esc(v) + '">' + esc(l) + '</option>';
     $('#nextReasoning').innerHTML = option('', 'Inchangée · ' + (t.reasoning || fb?.reasoning?.default || 'auto')) +
       (fb?.reasoning?.choices || []).filter((c) => c !== t.reasoning).map((c) => option(c, c)).join('');
-    $('#nextModel').innerHTML = option('', 'Inchangé · ' + (t.freebuff?.model || t.model)) +
-      Object.keys(fb?.reasoning?.knownModelLevels || {}).filter((m) => m !== t.model).map((m) => option(m, m)).join('');
+    const select = $('#nextModel');
+    const note = $('#nextModelNote');
+    const current = t.freebuff?.model || t.model;
+    const hour = (iso) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    // Freebuff garde le modèle d'ouverture pendant toute la session : aucun autre choix ne serait appliqué.
+    const w = (fb?.workers || []).find((x) => x.id === (t.freebuff?.workerId || 1));
+    if (w && w.remainingSeconds > 0) {
+      select.innerHTML = option('', 'Celui de la session en cours · ' + (w.sessionModel || current));
+      select.disabled = true;
+      note.textContent = 'Session Freebuff #' + w.id + ' en cours' + (w.sessionEndsAt ? ' jusqu’à ' + hour(w.sessionEndsAt) : '') +
+        ' : Freebuff garde son modèle jusqu’à la fin de l’heure. Tu pourras en choisir un autre ensuite.';
+      return;
+    }
+    select.disabled = false;
+    const offered = fb?.offeredModels?.models?.length ? fb.offeredModels : null;
+    const listed = offered
+      ? offered.models.filter((m) => m.available && m.id).map((m) => [m.id, m.name])
+      : Object.keys(fb?.reasoning?.knownModelLevels || {}).map((id) => [id, '']);
+    select.innerHTML = option('', 'Inchangé · ' + current) +
+      listed.filter(([id, name]) => id !== t.model && name !== current).map(([id, name]) => option(id, name ? name + ' · ' + id : id)).join('');
+    note.textContent = (offered
+      ? 'Modèles proposés à ton compte (menu /model relu le ' + new Date(offered.readAt).toLocaleDateString('fr-FR') + ' à ' + hour(offered.readAt) + '). '
+      : 'Liste non vérifiée pour ton compte : « maestro freebuff models » relit le menu de Freebuff. ') +
+      'Le modèle choisi s’applique à l’ouverture de la prochaine session Freebuff.';
   }
   async function showAction(name) {
     const t = state.detail.task;

@@ -123,6 +123,8 @@ export function parseModelMenu(text: string): MenuModel[] {
     if (!raw) continue;
     const selected = raw.startsWith('›');
     const body = raw.replace(/^›\s*/, '');
+    // Encart « 1 day streak » affiché au-dessus des modèles : ce n'est pas un modèle.
+    if (/\bstreak\b/i.test(body)) continue;
     const [name, ...rest] = body.split(' • ');
     const note = cleanLine(noteLine);
     out.push({

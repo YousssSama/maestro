@@ -8,6 +8,7 @@ import { startDashboard } from '../src/dashboard.js';
 import { processAlive } from '../src/freebuff/pty.js';
 import { profile, workers } from '../src/freebuff/pool.js';
 import { type Task, TaskStore } from '../src/store.js';
+import { formatReport } from '../src/report.js';
 import { TaskManager } from '../src/tasks.js';
 import { makeFreebuffConfig, tmpDir } from './helpers.js';
 
@@ -39,6 +40,7 @@ beforeEach(() => {
   delete process.env.FAKE_FB_NOAUTH;
   delete process.env.FAKE_FB_VERSION;
   delete process.env.FAKE_FB_IGNORE_EFFORT;
+  delete process.env.FAKE_FB_SESSION_MODEL;
   setup();
 });
 
@@ -359,8 +361,10 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     const t = await run({ task: '@dump-settings', workspace: ws, model: 'deepseek/deepseek-v4-flash', reasoning: 'max' });
     expect(t.status).toBe('done');
     const seen = JSON.parse(fs.readFileSync(path.join(fbHome, 'settings-seen.json'), 'utf8'));
-    expect(seen.freebuffReasoningEfforts).toEqual({ 'z-ai/glm-5.3-flash': 'low', 'deepseek/deepseek-v4-flash': 'max' });
-    expect(seen.freebuffCatalogReasoningEfforts).toEqual({ 'deepseek/deepseek-v4-flash': 'max' });
+    // Écrit pour chaque modèle connu : Freebuff peut garder un autre modèle (session en cours).
+    const all = { 'deepseek/deepseek-v4-flash-fast': 'max', 'deepseek/deepseek-v4-flash': 'max', 'deepseek/deepseek-v4-pro': 'max', 'z-ai/glm-5.3-flash': 'high' };
+    expect(seen.freebuffReasoningEfforts).toEqual(all);
+    expect(seen.freebuffCatalogReasoningEfforts).toEqual(all);
     expect(t.freebuff?.model).toBe('DeepSeek V4.1 Flash');
     expect(t.freebuff?.effort).toBe('Max');
     expect(t.warnings ?? []).toEqual([]);
@@ -387,6 +391,42 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(t.freebuff?.effort).toBe('Balanced');
     expect(t.warnings?.some((w) => /affiche « Balanced » au lieu de « High »/.test(w))).toBe(true);
   }, 60_000);
+
+  it('modèle demandé non appliqué (session ouverte avec un autre modèle) : signalé, réflexion appliquée au modèle utilisé', async () => {
+    process.env.FAKE_FB_SESSION_MODEL = 'deepseek/deepseek-v4-flash-fast';
+    const ledger = profile(cfg, 1).sessions;
+    const start = new Date(Date.now() - 10 * 60_000);
+    const end = new Date(start.getTime() + 60 * 60_000);
+    fs.mkdirSync(path.dirname(ledger), { recursive: true });
+    fs.writeFileSync(ledger, JSON.stringify({ windows: [{ start: start.toISOString(), end: end.toISOString(), model: 'DeepSeek V4.1 Flash Fast' }] }));
+    expect(workers(cfg)[0]).toMatchObject({ sessionModel: 'DeepSeek V4.1 Flash Fast', sessionEndsAt: end.toISOString() });
+
+    const t = await run({ task: '@write p.txt p', workspace: ws, model: 'deepseek/deepseek-v4-pro', reasoning: 'max' });
+    expect(t.status).toBe('done');
+    expect(t.freebuff?.model).toBe('DeepSeek V4.1 Flash Fast');
+    expect(t.freebuff?.effort).toBe('Max');
+    expect(t.freebuff?.modelNotApplied).toMatch(/^deepseek\/deepseek-v4-pro demandé, non appliqué : la session Freebuff en cours \(jusqu'à \d\d:\d\d\) reste sur DeepSeek V4\.1 Flash Fast\./);
+    expect(t.warnings ?? []).toEqual([]);
+    expect(events(t.id).some((ev) => ev.type === 'freebuff' && /non répertorié/.test(String(ev.message)))).toBe(false);
+    const report = formatReport(t);
+    expect(report).toMatch(/freebuff DeepSeek V4\.1 Flash Fast \(réflexion Max\) · deepseek\/deepseek-v4-pro non appliqué/);
+    expect(report).toMatch(/Modèle : deepseek\/deepseek-v4-pro demandé, non appliqué/);
+
+    // Sans session connue de maestro : session ouverte ailleurs ou modèle non proposé.
+    fs.rmSync(ledger);
+    const u = await run({ task: '@write q.txt q', workspace: ws, model: 'deepseek/deepseek-v4-pro' });
+    expect(u.freebuff?.modelNotApplied).toMatch(/Freebuff utilise DeepSeek V4\.1 Flash Fast\. Soit une session ouverte hors de maestro.*n'est pas proposé à ton compte/);
+    // La session ouverte par cette tâche retient son modèle.
+    expect(workers(cfg)[0].sessionModel).toBe('DeepSeek V4.1 Flash Fast');
+
+    // Modèle appliqué : rien à signaler, et un nouveau passage efface l'ancienne explication.
+    delete process.env.FAKE_FB_SESSION_MODEL;
+    const c = manager.continue(u.id, '@write r.txt r', { model: 'deepseek/deepseek-v4-flash' });
+    const cd = await manager.wait(c.id, 60_000);
+    expect(cd.freebuff?.model).toBe('DeepSeek V4.1 Flash');
+    expect(cd.freebuff?.modelNotApplied).toBeUndefined();
+    expect(events(u.id).some((ev) => ev.type === 'decision' && /deepseek-v4-flash \(au lieu de deepseek\/deepseek-v4-pro\)\. Freebuff ne l'applique qu'à l'ouverture d'une session/.test(String(ev.message)))).toBe(true);
+  }, 120_000);
 
   it("configuration d'agent écrite dans le dossier : alerte (hooks, MCP, hooks git)", async () => {
     execFileSync('git', ['init', '-q'], { cwd: ws });

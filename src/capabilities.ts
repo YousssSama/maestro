@@ -4,6 +4,7 @@ import { type MaestroConfig, PROVIDER_CHOICES, providerFor } from './config.js';
 import { readClaudeUsage } from './claudeusage.js';
 import { delegationPolicy } from './strategy.js';
 import { authStatus } from './freebuff/auth.js';
+import { loadOfferedModels } from './freebuff/catalog.js';
 import { workers } from './freebuff/pool.js';
 import { effortLabel, KNOWN_MODEL_EFFORTS, REASONING_CHOICES } from './freebuff/reasoning.js';
 import { binaryName } from './freebuff/resolve.js';
@@ -44,6 +45,9 @@ export function capabilities(cfg: MaestroConfig, manager?: TaskManager) {
       binaryFilePresent: fb.bin && !path.isAbsolute(fb.bin) ? null : fs.existsSync(fb.bin || path.join(fb.home, binaryName())),
       credentialsFilePresent: authStatus(fb.home).ok,
       configuredModel: fb.model ?? null,
+      // Freebuff lie chaque session d'une heure au modèle de son ouverture.
+      modelSwitch: 'at-session-start',
+      offeredModels: loadOfferedModels(cfg.home),
       reasoning: { default: fb.reasoning, choices: REASONING_CHOICES, auto: 'highest-known', knownModelLevels },
       maxConcurrent: pool.filter((w) => w.auth).length,
       configuredWorkers: pool.length,

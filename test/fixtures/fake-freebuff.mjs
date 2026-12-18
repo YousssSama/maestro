@@ -14,6 +14,8 @@
 // Démarrage : FAKE_FB_START=login|takeover affiche l'écran correspondant.
 // Comme le vrai binaire, lit au démarrage settings.json : freebuffModel (modèle affiché) et
 // freebuffReasoningEfforts (niveau de réflexion affiché) ; FAKE_FB_IGNORE_EFFORT=1 l'ignore.
+// FAKE_FB_SESSION_MODEL=<id> : session déjà ouverte avec ce modèle ; comme le vrai binaire,
+// Freebuff le garde jusqu'à la fin de l'heure, quel que soit freebuffModel.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,11 +43,16 @@ try {
 } catch {
   /* pas de réglages */
 }
-const NAMES = { 'deepseek/deepseek-v4-flash': ['DeepSeek V4.1 Flash', ['minimal', 'low', 'high', 'max']], 'deepseek/deepseek-v4-flash-fast': ['DeepSeek V4.1 Flash Fast', ['minimal', 'low', 'high', 'max']] };
+const NAMES = {
+  'deepseek/deepseek-v4-flash': ['DeepSeek V4.1 Flash', ['minimal', 'low', 'high', 'max']],
+  'deepseek/deepseek-v4-flash-fast': ['DeepSeek V4.1 Flash Fast', ['minimal', 'low', 'high', 'max']],
+  'deepseek/deepseek-v4-pro': ['DeepSeek V4 Pro', ['minimal', 'low', 'high', 'max']],
+};
 const LABEL = { minimal: 'Instant', low: 'Balanced', high: 'High', max: 'Max' };
-const known = NAMES[settings.freebuffModel];
+const activeModel = process.env.FAKE_FB_SESSION_MODEL || settings.freebuffModel;
+const known = NAMES[activeModel];
 const modelName = known ? known[0] : 'Fake Flash';
-const wantedEffort = known && !process.env.FAKE_FB_IGNORE_EFFORT ? settings.freebuffReasoningEfforts?.[settings.freebuffModel] : undefined;
+const wantedEffort = known && !process.env.FAKE_FB_IGNORE_EFFORT ? settings.freebuffReasoningEfforts?.[activeModel] : undefined;
 const effortName = wantedEffort && known[1].includes(wantedEffort) ? LABEL[wantedEffort] : 'Balanced';
 const stamp = () => new Date().toISOString().replace(/:/g, '-');
 const startDir = path.join(chats, stamp());

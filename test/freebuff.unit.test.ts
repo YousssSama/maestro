@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { loadOfferedModels, saveOfferedModels } from '../src/freebuff/catalog.js';
 import { describeLedger, QuotaExhausted, SessionLedger } from '../src/freebuff/ledger.js';
 import { acquireFreebuff, readHolder } from '../src/freebuff/lock.js';
 import { applyModel, applySettings, isModelId, restorePendingModel } from '../src/freebuff/model.js';
@@ -150,6 +151,20 @@ describe('écran Freebuff', () => {
     expect(models.find((m) => m.selected)?.name).toBe('DeepSeek V4.1 Flash Fast');
   });
 
+  it('menu /model : l\'encart de série quotidienne n\'est pas un modèle ; liste enregistrée pour le tableau de bord', () => {
+    const streak = ' ┌──────────────────────┐\n │   1 day streak       │\n │   🎁 Every streak day earns XP toward rewards │\n └──────────────────────┘\n';
+    const models = parseModelMenu(streak + fixture('screen-model-menu.txt'));
+    expect(models.map((m) => m.name)[0]).toBe('DeepSeek V4.1 Flash Fast');
+    expect(models).toHaveLength(5);
+    const home = tmpDir('offered');
+    expect(loadOfferedModels(home)).toBeNull();
+    saveOfferedModels(home, models, '0.2.39', new Date('2026-12-18T21:00:00Z'));
+    const saved = loadOfferedModels(home)!;
+    expect(saved.readAt).toBe('2026-12-18T21:00:00.000Z');
+    expect(saved.models.filter((m) => m.available).map((m) => m.id)).toEqual(['deepseek/deepseek-v4-flash-fast', 'deepseek/deepseek-v4-flash']);
+    expect(saved.models.find((m) => m.name === 'GPT-6 Luna')).toMatchObject({ id: null, available: false });
+  });
+
   it('écrans qui demandent un humain', () => {
     expect(classifyScreen('  Press ENTER to login\n').state).toBe('login');
     expect(classifyScreen('Freebuff is already running elsewhere. Take over that session?').state).toBe('takeover');
@@ -226,8 +241,12 @@ describe('modèle Freebuff (settings.json)', () => {
 describe('sessions horaires', () => {
   it('fenêtre, décompte et quota quotidien', () => {
     const l = new SessionLedger(path.join(tmpDir('ledger'), 's.json'), 60, 2);
-    const now = Date.now();
-    const w = l.begin('t1', now);
+    // Matinée du jour : les trois fenêtres restent dans la même journée locale, quelle que soit l'heure du test.
+    const morning = new Date();
+    morning.setHours(8, 0, 0, 0);
+    const now = morning.getTime();
+    const w = l.begin('t1', now, 'DeepSeek V4.1 Flash Fast');
+    expect(w.model).toBe('DeepSeek V4.1 Flash Fast');
     expect(Date.parse(w.end) - Date.parse(w.start)).toBe(3_600_000);
     expect(l.begin('t2', now + 1000)).toEqual(w); // même fenêtre
     expect(l.status(now + 600_000).remainingMs).toBe(3_000_000);

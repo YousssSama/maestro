@@ -37,6 +37,8 @@ export function workers(cfg: MaestroConfig) {
       id: p.id, auth, paused, taskId: busy, busy: Boolean(busy), limited,
       available: auth && !paused && !busy && !limited,
       remainingSeconds: Math.floor(st.remainingMs / 1000),
+      sessionEndsAt: st.active?.end ?? null,
+      sessionModel: st.active?.model ?? null,
     };
   });
 }

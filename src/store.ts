@@ -33,6 +33,8 @@ export interface FreebuffTaskState {
   model?: string;
   /** Niveau de réflexion réellement affiché par Freebuff (« Max », « Balanced »…). */
   effort?: string;
+  /** Explication quand Freebuff n'a pas utilisé le modèle demandé pour cette passe. */
+  modelNotApplied?: string;
   turns: number;
   latenciesMs: number[];
   credits: number;

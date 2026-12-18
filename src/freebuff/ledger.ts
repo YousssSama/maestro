@@ -13,6 +13,8 @@ export interface SessionWindow {
   start: string;
   end: string;
   taskId?: string;
+  /** Modèle affiché à l'ouverture de la session : Freebuff le garde jusqu'à la fin de l'heure. */
+  model?: string;
 }
 
 export interface LedgerStatus {
@@ -78,7 +80,7 @@ export class SessionLedger {
   }
 
   /** Fenêtre en cours, ou ouverture d'une nouvelle si le quota du jour le permet. */
-  begin(taskId: string, now = Date.now()): SessionWindow {
+  begin(taskId: string, now = Date.now(), model?: string): SessionWindow {
     const st = this.status(now);
     if (st.active) return st.active;
     if (this.perDay > 0 && st.usedToday >= this.perDay) {
@@ -86,7 +88,7 @@ export class SessionLedger {
         `Plafond local de sessions Freebuff atteint pour aujourd'hui (${st.usedToday}/${this.perDay} sessions d'${this.minutes} min, réglage freebuff.sessionsPerDay de maestro). Reprends demain, relève le plafond, ou choisis explicitement un autre worker (provider: "deepseek").`,
       );
     }
-    const w: SessionWindow = { start: new Date(now).toISOString(), end: new Date(now + this.minutes * 60_000).toISOString(), taskId };
+    const w: SessionWindow = { start: new Date(now).toISOString(), end: new Date(now + this.minutes * 60_000).toISOString(), taskId, ...(model ? { model } : {}) };
     this.save([...this.load(), w]);
     return w;
   }

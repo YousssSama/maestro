@@ -9,6 +9,7 @@ import { capabilities } from './capabilities.js';
 import { configTemplate, loadConfig, maskKey, type MaestroConfig } from './config.js';
 import { startDashboard } from './dashboard.js';
 import { authStatus } from './freebuff/auth.js';
+import { saveOfferedModels } from './freebuff/catalog.js';
 import { describeLedger } from './freebuff/ledger.js';
 import { spawnSync } from 'node:child_process';
 import { profile, workers } from './freebuff/pool.js';
@@ -359,11 +360,12 @@ async function freebuffCommand(cfg: MaestroConfig, sub: string | undefined, targ
         process.stdout.write('Menu /model illisible (version de Freebuff différente ?).\n');
         return 1;
       }
+      saveOfferedModels(cfg.home, models, bin.version);
       for (const m of models) {
         const mark = m.selected ? green('›') : ' ';
         process.stdout.write(`${mark} ${m.available ? bold(m.name) : dim(m.name)}  ${dim(m.details)}\n    ${m.available ? m.note : dim(m.note)}\n`);
       }
-      process.stdout.write(dim('\nPour imposer un modèle : delegate(model: "<fournisseur/modèle>"), --model, ou "freebuff": {"model": …} dans la config.\n'));
+      process.stdout.write(dim('\nListe enregistrée : le tableau de bord ne proposera que les modèles disponibles ci-dessus.\nPour imposer un modèle : delegate(model: "<fournisseur/modèle>"), --model, ou "freebuff": {"model": …} dans la config.\nFreebuff ne change de modèle qu\'à l\'ouverture d\'une session : pendant une session en cours, il garde celui de la session.\n'));
       return 0;
     } catch (err) {
       if (err instanceof FreebuffBlocked || err instanceof FreebuffUnavailable) throw new TaskInputError(err.message);

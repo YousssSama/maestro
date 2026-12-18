@@ -13,6 +13,9 @@ Ce qui change pour toi, en clair. Le tableau de bord l'affiche dans l'onglet « 
 
 ## 2026-12-18
 
+- Corrigé : si Freebuff garde un autre modèle que celui demandé, maestro le dit clairement dans le rapport. Une session Freebuff garde son modèle jusqu’à la fin de l’heure. Le niveau de réflexion choisi s’applique désormais au modèle réellement utilisé.
+- Amélioré : à la relance, le tableau de bord ne propose que les modèles disponibles pour ton compte. Pendant une session Freebuff, le choix est bloqué et l’heure de fin s’affiche.
+- Corrigé : la fenêtre « Mettre en pause » n’affiche plus les réglages de relance.
 - Nouveau : tu peux mettre une tâche en pause depuis sa fiche : le worker finit son tour, puis attend que tu reprennes.
 - Nouveau : tu peux envoyer une consigne à un worker pendant qu’il travaille : elle part dès la fin de son tour en cours.
 - Nouveau : à la relance, tu peux changer le niveau de réflexion ou le modèle Freebuff, et restaurer les fichiers d’une tâche après l’aperçu.

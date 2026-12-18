@@ -48,7 +48,7 @@ export function headline(t: Task): string {
   if (t.provider === 'freebuff') {
     const fb = t.freebuff;
     const lat = fb?.latenciesMs.length ? ` · latence moy. ${fmtDuration(Math.round(avg(fb.latenciesMs)))} (max ${fmtDuration(Math.max(...fb.latenciesMs))})` : '';
-    return `[maestro] ${t.id} — ${statusLabel(t.status)}${t.reviewRequired ? ' · REVUE REQUISE' : ''} · freebuff ${fb?.model ?? t.model}${fb?.effort ? ` (réflexion ${fb.effort})` : ''}${t.mode === 'readonly' ? ' · lecture seule' : ''} · ${fb?.turns ?? 0} tour(s)${lat} · ${t.steps} étapes · ${fmtDuration(elapsed(t))}`;
+    return `[maestro] ${t.id} — ${statusLabel(t.status)}${t.reviewRequired ? ' · REVUE REQUISE' : ''} · freebuff ${fb?.model ?? t.model}${fb?.effort ? ` (réflexion ${fb.effort})` : ''}${fb?.modelNotApplied ? ` · ${t.model} non appliqué` : ''}${t.mode === 'readonly' ? ' · lecture seule' : ''} · ${fb?.turns ?? 0} tour(s)${lat} · ${t.steps} étapes · ${fmtDuration(elapsed(t))}`;
   }
   const tokens = t.usage.promptTokens + t.usage.completionTokens;
   return `[maestro] ${t.id} — ${statusLabel(t.status)} · ${t.mode === 'readonly' ? 'lecture seule · ' : ''}${t.steps} étapes · ${fmtDuration(elapsed(t))} · ${fmtTokens(tokens)} tokens · ≈${fmtCost(t.usage.costUsd)} · ${t.model}`;
@@ -81,6 +81,7 @@ export function formatReport(t: Task, opts: { hint?: boolean; session?: string; 
   }
   if (t.audit) lines.push('Contrôle indépendant · ' + t.audit.changed + ' changement(s)' + (t.audit.incomplete ? ' · incomplet' : ''));
   if (opts.session && t.provider === 'freebuff') lines.push(opts.session);
+  if (t.freebuff?.modelNotApplied) lines.push(`Modèle : ${t.freebuff.modelNotApplied}`);
   if (t.reason && !ACTIVE_STATUSES.has(t.status)) lines.push(`Raison : ${t.reason}`);
   if (t.warnings?.length) {
     lines.push('', `⚠ Alertes de sécurité (${t.warnings.length}) :`, ...t.warnings.slice(0, 25).map((w) => `  - ${w}`));

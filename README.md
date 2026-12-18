@@ -217,7 +217,7 @@ Paramètres utiles de `delegate` : `provider` (`freebuff` · `deepseek` · `open
 | Parallélisme | 1 à 4 profils indépendants, un terminal par profil | plusieurs places par processus, écritures sérialisées par dossier |
 | Quota | fenêtres locales de 60 min par défaut, limites réelles gérées par Freebuff | limites du fournisseur |
 | Niveau de réflexion | `reasoning` : adaptive (défaut) · instant · balanced · high · max · ultra · auto (maximum) | `MAESTRO_REASONING_EFFORT` |
-| Modèles | ceux de Freebuff (`maestro freebuff models`) ; non premium : `deepseek/deepseek-v4-flash`, `z-ai/glm-5.3-flash` | tout modèle avec appels d'outils |
+| Modèles | ceux que ton compte propose (`maestro freebuff models`) ; une session garde son modèle d'ouverture | tout modèle avec appels d'outils |
 | `readonly` | copie temporaire filtrée | outils de lecture uniquement |
 | Contrôle des écritures | instantanés et alertes après le tour | contrôle des chemins des outils de fichiers |
 | Politique de commandes | détection après coup dans les traces disponibles | contrôle avant exécution par Maestro |
@@ -230,6 +230,21 @@ Paramètres utiles de `delegate` : `provider` (`freebuff` · `deepseek` · `open
 
 Versions de Freebuff validées de bout en bout : **0.2.39**. Une autre version est refusée (le format du
 journal ou de l'écran peut changer) ; `MAESTRO_FREEBUFF_ALLOW_UNTESTED=1` force l'essai.
+
+### Modèle Freebuff
+
+Freebuff choisit lui-même son modèle, sauf si tu en demandes un : `model` dans `delegate` ou `task_continue`,
+`--model` en CLI, le menu de relance du tableau de bord ou `freebuff.model` dans la config. Deux limites viennent de
+Freebuff :
+
+- **Une session reste sur son modèle.** Freebuff lie chaque session d'une heure au modèle choisi à son ouverture.
+  Pendant cette heure, il ignore tout autre choix. Le tableau de bord bloque alors le menu et affiche l'heure de fin.
+  Si une tâche demande quand même un autre modèle, elle s'exécute avec celui de la session. Le rapport l'indique
+  (« deepseek/deepseek-v4-pro non appliqué »), avec l'explication.
+- **Le catalogue dépend du compte.** `maestro freebuff models` lit le menu `/model` sans rien sélectionner et
+  enregistre la liste. Le tableau de bord ne propose ensuite que les modèles disponibles. Exemple en
+  décembre 2026 sur un compte gratuit : DeepSeek V4.1 Flash Fast (recommandé) et DeepSeek V4.1 Flash. Les modèles
+  « Paid plan » demandent un abonnement.
 
 ### Niveau de réflexion
 
@@ -471,7 +486,7 @@ Depuis la fiche d’une tâche active, ou avec `maestro pause <id>` et `maestro 
   Une consigne arrivée trop tard (tâche arrêtée entre-temps, revue requise) n’est jamais rejouée plus tard : l’Activité
   la signale « non transmise ».
 - **En pause** : « Reprendre » envoie le message préparé. « Envoyer une consigne » le complète et peut changer le niveau
-  de réflexion ou le modèle Freebuff de la relance. « Annuler les modifications… » montre l’aperçu, puis restaure les
+  de réflexion ou le modèle Freebuff de la relance (modèle bloqué tant qu’une session Freebuff est en cours). « Annuler les modifications… » montre l’aperçu, puis restaure les
   fichiers couverts par le journal sans écraser les retouches faites depuis.
 
 Chaque demande est attribuée dans l’Activité (tableau, CLI ou orchestrateur MCP). Pour Opus, `task_continue` sur une tâche

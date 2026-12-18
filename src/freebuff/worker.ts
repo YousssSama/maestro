@@ -24,7 +24,7 @@ import { ledgerFor, profile } from './pool.js';
 export { ledgerFor };
 import type { FreebuffLease } from './lock.js';
 import { applySettings, isModelId, type ModelOverride, restorePendingModel } from './model.js';
-import { expectedLabel, isReasoningChoice, planReasoning, type ReasoningPlan } from './reasoning.js';
+import { expectedLabel, isReasoningChoice, modelIdFromDisplay, planReasoning, type ReasoningPlan } from './reasoning.js';
 import { freebuffFixMessage, freebuffSteer } from './prompts.js';
 import { FreebuffUnavailable, resolveFreebuff } from './resolve.js';
 import { FreebuffBlocked, FreebuffSession, freebuffEnv, type TurnResult } from './session.js';
@@ -183,7 +183,9 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
     const choice = requested === 'adaptive' ? effortFor(task) : requested;
     task.selectedEffort = choice;
     if (requested === 'adaptive') d.event({ type: 'decision', message: 'Réflexion adaptative — ' + choice });
-    const plan: ReasoningPlan = planReasoning(choice, wantedModel);
+    // Niveau écrit pour chaque modèle connu : Freebuff peut garder un autre modèle que celui demandé
+    // (une session en cours reste sur le modèle avec lequel elle s'est ouverte).
+    const plan: ReasoningPlan = planReasoning(choice);
     const efforts = Object.fromEntries(Object.entries(plan.efforts).map(([id, p]) => [id, p.effort]));
     model = applySettings(fb.home, { model: wantedModel, efforts }, worker.marker);
 
@@ -206,6 +208,22 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
     st.effort = shown.effort ?? st.effort;
     d.update(task);
     d.event({ type: 'freebuff', message: `Freebuff prêt · conversation ${st.chatId} · modèle ${st.model ?? 'inconnu'} · réflexion ${st.effort ?? 'inconnue'}` });
+    // Freebuff lie une session d'une heure au modèle de son ouverture : un autre choix n'est pris
+    // qu'à la session suivante. On compare donc le modèle affiché au modèle demandé.
+    st.modelNotApplied = undefined;
+    const sessionAtOpen = ledger.status().active;
+    const checkModel = (displayed: string | undefined) => {
+      if (!wantedModel || st.modelNotApplied) return;
+      const usedId = modelIdFromDisplay(displayed);
+      if (!usedId || usedId === wantedModel) return;
+      const until = sessionAtOpen ? new Date(sessionAtOpen.end).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : null;
+      st.modelNotApplied = until
+        ? `${wantedModel} demandé, non appliqué : la session Freebuff en cours (jusqu'à ${until}) reste sur ${displayed}. Freebuff ne change de modèle qu'à l'ouverture d'une session.`
+        : `${wantedModel} demandé, non appliqué : Freebuff utilise ${displayed}. Soit une session ouverte hors de maestro est en cours (Freebuff garde son modèle jusqu'à la fin de l'heure), soit ce modèle n'est pas proposé à ton compte (maestro freebuff models).`;
+      d.event({ type: 'freebuff', message: `Modèle ${st.modelNotApplied}` });
+      d.update(task);
+    };
+    checkModel(shown.model);
     const expected = expectedLabel(plan, shown.model);
     if (expected?.note) d.event({ type: 'freebuff', message: expected.note });
     if (expected && shown.effort && shown.effort.toLowerCase() !== expected.label.toLowerCase()) {
@@ -234,7 +252,7 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
       const guard = await acquireFreebuff(path.join(cfg.home, 'locks', 'sessions.lock'), task.id, signal);
       let window;
       try {
-        window = ledger.begin(task.id);
+        window = ledger.begin(task.id, Date.now(), st.model);
       } finally {
         guard.release();
       }
@@ -297,6 +315,7 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
       const after = session.info();
       st.model = after.model ?? st.model;
       st.effort = after.effort ?? st.effort;
+      checkModel(after.model);
 
       if (result.status !== 'completed') await session.close();
       // Bilan du tour

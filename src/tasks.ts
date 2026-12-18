@@ -358,7 +358,8 @@ export class TaskManager extends EventEmitter {
     if (opts.maxSteps) task.maxSteps = Math.max(3, Math.min(300, opts.maxSteps));
     if (reasoning && task.provider === 'freebuff') task.reasoning = reasoning;
     if (model && model !== task.model) {
-      this.event(task.id, { type: 'decision', actor: opts.origin ?? this.origin, message: `Modèle de la prochaine passe : ${model} (au lieu de ${task.model}).` });
+      const before = isModelId(task.model) ? task.model : 'celui choisi dans Freebuff';
+      this.event(task.id, { type: 'decision', actor: opts.origin ?? this.origin, message: `Modèle de la prochaine passe : ${model} (au lieu de ${before}). Freebuff ne l'applique qu'à l'ouverture d'une session.` });
       task.model = model;
     }
     this.dropControls(task.id, 'Demande antérieure à cette relance.');

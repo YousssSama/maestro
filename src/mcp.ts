@@ -126,7 +126,7 @@ Consulte maestro_capabilities pour choisir les paramètres. Les écritures dans 
         model: z
           .string()
           .optional()
-          .describe(`Modèle. Freebuff : id fournisseur/modèle (ex. "deepseek/deepseek-v4-flash", liste : maestro freebuff models) ; défaut : celui choisi dans Freebuff. API : modèle du fournisseur choisi.`),
+          .describe(`Modèle. Freebuff : id fournisseur/modèle (ex. "deepseek/deepseek-v4-flash", liste : maestro_capabilities freebuff.offeredModels) ; défaut : celui choisi dans Freebuff. Une session Freebuff garde son modèle d'ouverture pendant l'heure (workers[].remainingSeconds > 0) : un autre modèle n'est alors pas appliqué et le rapport l'indique. API : modèle du fournisseur choisi.`),
         worktree: z.boolean().optional().describe('Worktree Git détaché depuis HEAD, sans les changements locaux. Relire le diff avant intégration.'),
         reasoning: z.enum(REASONING_CHOICES).optional().describe(`Réflexion Freebuff (défaut "${cfg.freebuff.reasoning}"). adaptive ajuste selon la tâche et les reprises. auto vise le niveau maximal connu. Adapte selon la complexité, le délai et les résultats.`),
         turn_timeout_seconds: z.number().int().min(30).max(7200).optional().describe(`Freebuff : délai max par tour (défaut ${cfg.freebuff.turnTimeoutSec}s) ; au-delà, interruption propre.`),
@@ -252,7 +252,7 @@ Consulte maestro_capabilities pour choisir les paramètres. Les écritures dans 
         verify: z.string().nullable().optional().describe('Remplace la commande de vérification (null pour la retirer).'),
         max_steps: z.number().int().min(3).max(300).optional(),
         reasoning: z.enum(REASONING_CHOICES).optional().describe('Freebuff : change le niveau de réflexion pour cette relance (ex. "max" après un échec).'),
-        model: z.string().optional().describe('Freebuff : modèle de cette relance (fournisseur/modèle, voir maestro_capabilities).'),
+        model: z.string().optional().describe("Freebuff : modèle de cette relance (fournisseur/modèle, voir maestro_capabilities freebuff.offeredModels). Appliqué seulement à l'ouverture d'une session Freebuff ; pendant une session en cours, Freebuff garde le sien et le rapport le signale."),
         wait_seconds: waitSchema,
       },
     },
