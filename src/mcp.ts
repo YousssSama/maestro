@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { batchTasks, launchBatch, readBatch } from './batch.js';
 import { capabilities } from './capabilities.js';
 import { type MaestroConfig, PROVIDER_CHOICES } from './config.js';
 import { REASONING_CHOICES } from './freebuff/reasoning.js';
@@ -144,6 +145,29 @@ Consulte maestro_capabilities pour choisir les paramètres. Les écritures dans 
       } catch (err) {
         return fail(err);
       }
+    },
+  );
+
+  server.registerTool(
+    'delegate_batch',
+    {
+      title: 'Lancer ou consulter un lot',
+      description: 'Donne tasks avec id, task, depends_on et verify par tâche. Les branches indépendantes avancent en parallèle. Pour consulter sans relancer, donne seulement batch_id. task_wait fournit le détail par task_id.',
+      inputSchema: { tasks: batchTasks.optional(), batch_id: z.string().optional(), wait_seconds: waitSchema },
+    },
+    async ({ tasks, batch_id, wait_seconds }) => {
+      try {
+        if (Boolean(tasks) === Boolean(batch_id)) throw new TaskInputError('Indique tasks ou batch_id.');
+        if (batch_id) return text(JSON.stringify(readBatch(manager, batch_id)));
+        const run = launchBatch(manager, { tasks }, defaultWorkspace);
+        let timer: NodeJS.Timeout | undefined;
+        try {
+          await Promise.race([run.finished, new Promise((resolve) => {
+            timer = setTimeout(resolve, (wait_seconds ?? 240) * 1000);
+          })]);
+        } finally { clearTimeout(timer); }
+        return text(JSON.stringify(run.batch));
+      } catch (err) { return fail(err); }
     },
   );
 

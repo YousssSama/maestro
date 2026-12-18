@@ -30,6 +30,7 @@ export function capabilities(cfg: MaestroConfig, manager?: TaskManager) {
     features: {
       background: true, continuation: true, diff: true, revert: 'journal', gitWorktree: true,
       verify: 'optional-code-only', writersPerWorkspace: 1, osSandbox: false,
+      batch: { maxTasks: 64, dependencies: true, verificationPerTask: true },
       nestedDelegation: false, tokenStreaming: false,
     },
     freebuff: {

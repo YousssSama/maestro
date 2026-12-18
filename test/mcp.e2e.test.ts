@@ -50,13 +50,21 @@ describe('Serveur MCP (processus réel, transport stdio)', () => {
     await close?.();
   });
 
-  it('expose les 8 outils', async () => {
+  it('expose les outils de délégation et de contrôle', async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['delegate', 'maestro_capabilities', 'task_cancel', 'task_continue', 'task_diff', 'task_list', 'task_revert', 'task_wait']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['delegate', 'delegate_batch', 'maestro_capabilities', 'task_cancel', 'task_continue', 'task_diff', 'task_list', 'task_revert', 'task_wait']);
     const delegate = tools.find((t) => t.name === 'delegate')!;
     expect(Object.keys(delegate.inputSchema.properties ?? {})).toEqual(
       expect.arrayContaining(['task', 'workspace', 'verify', 'mode', 'context_files', 'wait_seconds']),
     );
+  });
+
+  it('délègue un lot et le retrouve sans le réexécuter', async () => {
+    const args = { tasks: [{ id: 'one', task: 'hello', workspace: tmpDir('batch') }] };
+    const result = JSON.parse(textOf(await client.callTool({ name: 'delegate_batch', arguments: args })));
+    expect(result.exit_code).toBe(0);
+    const again = await client.callTool({ name: 'delegate_batch', arguments: { batch_id: result.batch_id } });
+    expect(JSON.parse(textOf(again))).toEqual(result);
   });
 
   it('annonce les capacités locales sans clé ni chemin privé', async () => {

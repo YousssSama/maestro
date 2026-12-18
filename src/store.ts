@@ -41,6 +41,7 @@ export interface FreebuffTaskState {
 }
 
 export interface Task {
+  batch?: { id: string; key: string; dependsOn: string[] };
   id: string;
   title: string;
   brief: string;
@@ -94,7 +95,7 @@ export function newTaskId(): string {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${randomBytes(2).toString('hex')}`;
 }
 
-function writeAtomic(file: string, data: string): void {
+export function writeAtomic(file: string, data: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, data);
   try {

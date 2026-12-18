@@ -54,7 +54,7 @@ Les autorisations et les règles de sécurité s’appliquent à chaque stratég
 
 ## 2. Ce que fait maestro
 
-- **8 outils MCP** disponibles pour Opus, dont `maestro_capabilities`, `delegate`, `task_wait`,
+- **Outils MCP** disponibles pour Opus, dont `maestro_capabilities`, `delegate`, `task_wait`,
   `task_continue`, `task_diff`, `task_revert`, `task_cancel` et `task_list`.
 - **Capacités locales** via `maestro_capabilities`, `maestro capabilities` ou `GET /api/capabilities`.
   La réponse indique les réglages, niveaux connus, verrou Freebuff, fenêtre locale, protections et
@@ -194,6 +194,7 @@ Ensuite, Opus décide de la suite :
 | Outil | Rôle |
 |---|---|
 | `maestro_capabilities` | consulter la configuration active et la disponibilité locale |
+| `delegate_batch` | lancer un lot avec dépendances ou consulter son `batch_id` |
 | `task_diff` | relire le diff, éventuellement d'un seul fichier (`path`) pour économiser des tokens |
 | `task_continue` | renvoyer des corrections précises au même worker (Freebuff : même conversation, `--continue`) |
 | `task_revert` | restaurer les fichiers couverts ou supprimer le worktree après contrôle |
@@ -262,6 +263,29 @@ l'existence de `credentials.json` (le jeton n'est jamais lu), `projects/<dossier
 (déroulement des tours) et `chat-messages.json` (réponse, outils utilisés). **Ce qu'il écrit** : dans `settings.json`,
 le niveau de réflexion et, si tu imposes un modèle, `freebuffModel` ; tout est restauré à la fin de la
 tâche (même après un arrêt brutal).
+
+### Lots de tâches
+
+`maestro batch lot.json` résout les chemins depuis le dossier du fichier. En MCP, passe
+`tasks` à `delegate_batch` et éventuellement `wait_seconds: 0`. Consulte ensuite le lot avec
+`delegate_batch({batch_id})` ou `maestro batch-status <id>`. Le serveur qui planifie le lot doit
+rester actif. Un lot contient de 1 à 64 tâches avec un identifiant unique.
+
+```json
+{
+  "tasks": [
+    { "id": "api", "task": "Ajoute la route chrono", "workspace": "api", "verify": "npm test" },
+    { "id": "ui", "task": "Crée la vue chrono", "workspace": "ui", "verify": "npm test" },
+    { "id": "revue", "task": "Vérifie le contrat entre api et ui", "depends_on": ["api", "ui"], "mode": "readonly" }
+  ]
+}
+```
+
+Le graphe est validé avant lancement. Une dépendance exige une tâche terminée sans incident
+à examiner. Chaque tâche peut avoir son propre `verify`. Les dépendances règlent l’ordre,
+sans fusionner les worktrees ni transmettre les réponses comme instructions. Le bilan conserve
+les identifiants individuels. Codes de sortie du lot : 0 succès, 1 échec, 2 blocage ou revue,
+3 annulation, 4 configuration ou connexion, 5 version incompatible. Ctrl+C annule le lot en CLI.
 
 ### Plusieurs workers Freebuff
 

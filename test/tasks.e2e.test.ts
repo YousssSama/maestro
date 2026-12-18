@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { launchBatch } from '../src/batch.js';
 import { capabilities } from '../src/capabilities.js';
 import { ledgerFor } from '../src/freebuff/worker.js';
 import { formatReport } from '../src/report.js';
@@ -25,6 +26,22 @@ async function env(brain: Brain, limits = {}) {
 }
 
 describe('TaskManager — bout en bout avec un faux fournisseur', () => {
+  it('valide le graphe avant exécution puis isole les branches en échec', async () => {
+    const { ws, manager } = await env(() => ({ tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'OK' } }] }));
+    const first = { id: 'a', task: 'test' };
+    const next = { id: 'b', task: 'suite', depends_on: ['a'] };
+    for (const tasks of [[first, first], [next], [next, { ...first, depends_on: ['b'] }], [first, { ...next, mode: 'readonly', verify: 'node -v' }]]) {
+      expect(() => launchBatch(manager, { tasks }, ws)).toThrow();
+    }
+    expect(manager.list()).toHaveLength(0);
+    const tasks = [next, { ...first, verify: 'node -e "process.exit(1)"', auto_fix_attempts: 0 }, { ...first, id: 'c', verify: 'node -v' }];
+    const result = await launchBatch(manager, { tasks }, ws).finished;
+    expect(result.exit_code).toBe(1);
+    expect(result.tasks.map((t) => t.status)).toEqual(['skipped', 'failed', 'done']);
+    expect(result.tasks[2]?.verified).toBe(true);
+    expect(manager.list()).toHaveLength(2);
+  });
+
   it('recalcule les places API, le verrou et le plafond local sans ouvrir de session distante', async () => {
     const { ws, manager } = await env(() => ({ tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'OK' } }] }), { maxConcurrent: 1 });
     const cfg = manager.cfg;

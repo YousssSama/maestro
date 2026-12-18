@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { launchBatch, readBatch } from './batch.js';
 import { capabilities } from './capabilities.js';
 import { configTemplate, loadConfig, maskKey, type MaestroConfig } from './config.js';
 import { startDashboard } from './dashboard.js';
@@ -41,6 +42,8 @@ Commandes principales
   dashboard [--port N]        Ouvre le tableau de bord web local (défaut 4317)
   doctor                      Vérifie Freebuff (binaire, version, connexion, PTY) et le worker API
   capabilities                Capacités locales et limites en JSON, sans session distante
+  batch <lot.json>            Exécuter un graphe de tâches et afficher le bilan JSON
+  batch-status <id>           Consulter un lot sans le relancer
   status                      Workers, sessions et tâches récentes
   freebuff login <n>          Connexion interactive du profil n
   freebuff unblock <n>        Remettre un profil en service après intervention
@@ -416,6 +419,22 @@ async function main(): Promise<number> {
     return -1;
   }
 
+  if (cmd === 'batch' || cmd === 'batch-status') {
+    const input = p.positional.shift();
+    if (!input) throw new TaskInputError('Indique le fichier JSON ou l’identifiant du lot.');
+    const ctrl = new AbortController();
+    const cancel = () => ctrl.abort();
+    process.on('SIGINT', cancel);
+    try {
+      const result = cmd === 'batch-status' ? readBatch(manager, input)
+        : await launchBatch(manager, JSON.parse(fs.readFileSync(input, 'utf8').replace(/^\uFEFF/, '')), path.dirname(path.resolve(input)), ctrl.signal).finished;
+      process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+      return result.exit_code ?? 0;
+    } catch (err) {
+      process.stderr.write((err as Error).message + '\n');
+      return err instanceof TaskInputError ? err.exitCode : 4;
+    } finally { process.off('SIGINT', cancel); }
+  }
   if (cmd === 'run') {
     const brief = p.positional.join(' ').trim();
     if (!brief) throw new TaskInputError('Usage : maestro run "<brief>" [--verify "<cmd>"] [-w <dossier>]');

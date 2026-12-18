@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { launchBatch } from '../src/batch.js';
 import type { MaestroConfig } from '../src/config.js';
 import { startDashboard } from '../src/dashboard.js';
 import { processAlive } from '../src/freebuff/pty.js';
@@ -219,6 +220,18 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(fs.existsSync(path.join(b!, 'b2.txt'))).toBe(true);
     expect(workers(cfg).every((w) => w.available)).toBe(true);
   }, 60_000);
+
+  it('lot de cinq tâches dont une bloquée, bilan 2 sans abandon des quatre autres', async () => {
+    fs.mkdirSync(profile(cfg, 2).home, { recursive: true });
+    fs.writeFileSync(path.join(profile(cfg, 2).home, 'credentials.json'), '{"fake":true}');
+    const tasks = Array.from({ length: 5 }, (_, i) => ({
+      id: 't' + i, task: i === 1 ? '@paywall' : '@write ok.txt yes', workspace: tmpDir('lot'),
+      depends_on: i === 4 ? ['t0', 't2'] : [],
+    }));
+    const result = await launchBatch(manager, { tasks }, ws).finished;
+    expect(result.exit_code).toBe(2);
+    expect(result.tasks.map((t) => t.status)).toEqual(['done', 'blocked', 'done', 'done', 'done']);
+  }, 90_000);
 
   it('un profil en pause laisse avancer les autres tâches', async () => {
     const second = profile(cfg, 2);

@@ -25,6 +25,7 @@ import { Workspace } from './workspace.js';
 import { createWorktree, removeWorktree, worktreeDrift, WorktreeError } from './worktree.js';
 
 export interface DelegateInput {
+  batch?: Task['batch'];
   task: string;
   workspace: string;
   title?: string;
@@ -44,7 +45,9 @@ export interface DelegateInput {
   reasoning?: string;
 }
 
-export class TaskInputError extends Error {}
+export class TaskInputError extends Error {
+  constructor(message: string, readonly exitCode = 4) { super(message); }
+}
 
 type Job = { kind: 'api'; messages: ChatMessage[] } | { kind: 'freebuff' };
 
@@ -95,7 +98,7 @@ export class TaskManager extends EventEmitter {
     return Math.max(0, this.cfg.limits.maxConcurrent - this.active);
   }
 
-  start(input: DelegateInput): Task {
+  validate(input: DelegateInput) {
     if (!input.task?.trim()) throw new TaskInputError('Le brief (task) est vide.');
     const providerName = (input.provider?.trim() || this.cfg.defaultProvider).toLowerCase();
     if (!(PROVIDER_CHOICES as readonly string[]).includes(providerName)) {
@@ -105,7 +108,7 @@ export class TaskManager extends EventEmitter {
     const api = isFreebuff ? null : providerFor(this.cfg, providerName);
     if (api) this.assertProviderReady(api);
     else this.assertFreebuffReady();
-    let ws = Workspace.open(input.workspace);
+    const ws = Workspace.open(input.workspace);
     const mode: TaskMode = input.mode ?? 'code';
     const contextFiles = (input.contextFiles ?? []).map((p) => {
       if (path.isAbsolute(p)) throw new TaskInputError('Les fichiers de contexte doivent être relatifs au dossier de travail.');
@@ -121,6 +124,13 @@ export class TaskManager extends EventEmitter {
     if (reasoning && !isReasoningChoice(reasoning)) {
       throw new TaskInputError(`Niveau de réflexion inconnu : "${input.reasoning}" (attendu : ${REASONING_CHOICES.join(', ')}).`);
     }
+    return { ws, id, providerName, api, isFreebuff, contextFiles, mode, verify, requestedModel, reasoning };
+  }
+
+  start(input: DelegateInput): Task {
+    const checked = this.validate(input);
+    let { ws } = checked;
+    const { id, providerName, api, isFreebuff, contextFiles, mode, verify, requestedModel, reasoning } = checked;
     let worktree: Task['worktree'];
     if (input.worktree) {
       try {
@@ -134,6 +144,7 @@ export class TaskManager extends EventEmitter {
     const task: Task = {
       id,
       title: input.title?.trim() || deriveTitle(input.task),
+      batch: input.batch,
       brief: input.task.trim(),
       workspace: ws.root,
       mode,
@@ -353,7 +364,7 @@ export class TaskManager extends EventEmitter {
     try {
       resolveFreebuff(this.cfg.freebuff);
     } catch (err) {
-      if (err instanceof FreebuffUnavailable) throw new TaskInputError(err.message);
+      if (err instanceof FreebuffUnavailable) throw new TaskInputError(err.message, ['untested', 'version'].includes(err.code) ? 5 : 4);
       throw err;
     }
     const auth = authStatus(this.cfg.freebuff.home);
