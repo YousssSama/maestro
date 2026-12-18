@@ -6,14 +6,13 @@ import { repairHistory, runWorker, type WorkerEvent, type WorkerOutcome } from '
 import { type MaestroConfig, PROVIDER_CHOICES, type ProviderConfig, providerFor } from './config.js';
 import { authStatus } from './freebuff/auth.js';
 import { PoolBlocked, reserve, workers } from './freebuff/pool.js';
-import { type FreebuffLease } from './freebuff/lock.js';
+import { readHolder, tryAcquireFreebuff, type FreebuffLease } from './freebuff/lock.js';
 import { isModelId } from './freebuff/model.js';
 import { isReasoningChoice, REASONING_CHOICES } from './freebuff/reasoning.js';
 import { freebuffBrief, freebuffFollowUp } from './freebuff/prompts.js';
 import { FreebuffUnavailable, resolveFreebuff } from './freebuff/resolve.js';
 import { emptyFreebuffState, runFreebuffRun } from './freebuff/worker.js';
 import { gitDelta, gitSnapshot } from './gitdelta.js';
-import { tryAcquireFreebuff } from './freebuff/lock.js';
 import { recoverAnswer } from './recovery.js';
 import { readClaudeUsage } from './claudeusage.js';
 import { delegationPolicy, strategyBrief } from './strategy.js';
@@ -82,7 +81,6 @@ interface Slot {
 
 export class TaskManager extends EventEmitter {
   private readonly running = new Map<string, AbortController>();
-  private readonly wsChains = new Map<string, Promise<void>>();
   private active = 0;
   private readonly waiters: Array<() => void> = [];
   private readonly locksDir: string;
@@ -206,7 +204,7 @@ export class TaskManager extends EventEmitter {
     return task;
   }
 
-  private transition(id: string, fn: (t: Task) => Task): Task {
+  private transition<T>(id: string, fn: (t: Task) => T): T {
     const full = this.mustGet(id).id;
     const lease = tryAcquireFreebuff(path.join(this.locksDir, 'transition-' + full + '.lock'), full);
     if (!lease) throw new TaskInputError('Reprise déjà en cours.');
@@ -398,17 +396,14 @@ export class TaskManager extends EventEmitter {
   revert(id: string, force = false, dryRun = false): { reverted: string[]; skipped: string[]; task: Task } {
     const task = this.mustGet(id);
     if (ACTIVE_STATUSES.has(task.status)) throw new TaskInputError(`La tâche ${task.id} est en cours : annule-la d'abord.`);
-    const lockFile = path.join(this.locksDir, `${this.workspaceKey(task.workspace)}.lock`);
+    const release = this.tryWorkspace(task.workspace, task.id);
+    if (!release) throw new TaskInputError('Impossible de verrouiller ce dossier pour annuler la tâche. Vérifie les tâches en cours.');
     try {
-      fs.writeFileSync(lockFile, JSON.stringify({ pid: process.pid, taskId: task.id }), { flag: 'wx' });
-    } catch {
-      throw new TaskInputError('Impossible de verrouiller ce dossier pour annuler la tâche. Vérifie les tâches en cours.');
-    }
-    try {
-      return this.revertLocked(task, force, dryRun);
-    } finally {
-      fs.rmSync(lockFile, { force: true });
-    }
+      return this.transition(task.id, (current) => {
+        if (ACTIVE_STATUSES.has(current.status)) throw new TaskInputError('Tâche en cours.');
+        return this.revertLocked(current, force, dryRun);
+      });
+    } finally { release(); }
   }
 
   private revertLocked(task: Task, force: boolean, dryRun: boolean) {
@@ -516,68 +511,40 @@ export class TaskManager extends EventEmitter {
     };
   }
 
-  private workspaceKey(root: string): string {
-    const canonical = fs.existsSync(root) ? fs.realpathSync.native(root) : path.resolve(root);
-    return createHash('sha1').update(process.platform === 'win32' ? canonical.toLowerCase() : canonical).digest('hex').slice(0, 16);
-  }
-
-  /** Verrou d'écriture par dossier : un seul worker « code » à la fois, y compris entre processus. */
-  private async acquireWorkspace(root: string, taskId: string, signal: AbortSignal): Promise<() => void> {
-    const key = this.workspaceKey(root);
-    // 1) file d'attente locale
-    const prev = this.wsChains.get(key) ?? Promise.resolve();
-    let releaseLocal!: () => void;
-    const mine = new Promise<void>((r) => (releaseLocal = r));
-    const chain = prev.then(() => mine);
-    this.wsChains.set(key, chain);
-    const aborted = new Promise<'aborted'>((r) => {
-      if (signal.aborted) r('aborted');
-      signal.addEventListener('abort', () => r('aborted'), { once: true });
-    });
-    if ((await Promise.race([prev.then(() => 'ready' as const), aborted])) === 'aborted') {
-      releaseLocal();
-      throw new Error('cancelled');
-    }
-    // 2) verrou fichier inter-processus
-    const lockFile = path.join(this.locksDir, `${key}.lock`);
-    let unreadable = 0;
-    for (;;) {
-      if (signal.aborted) {
-        releaseLocal();
-        throw new Error('cancelled');
-      }
-      try {
-        fs.writeFileSync(lockFile, JSON.stringify({ pid: process.pid, taskId, workspace: root }), { flag: 'wx' });
-        break;
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
-          releaseLocal();
-          throw err;
-        }
-        let holder: { pid?: number } = {};
-        try {
-          holder = JSON.parse(fs.readFileSync(lockFile, 'utf8')) as { pid?: number };
-        } catch {
-          /* lecture concurrente */
-        }
-        // Une lecture pendant la création du verrou peut être vide. Ne pas voler ce verrou.
-        unreadable = holder.pid ? 0 : unreadable + 1;
-        if (unreadable >= 3) {
-          releaseLocal();
-          throw new TaskInputError(`Verrou de dossier illisible. Vérifie les tâches actives et le fichier ${lockFile}.`);
-        }
-        if (holder.pid && !isPidAlive(holder.pid)) {
-          fs.rmSync(lockFile, { force: true });
+  /** Publier une réservation seulement après avoir contrôlé les parents et descendants actifs. */
+  private tryWorkspace(root: string, taskId: string): (() => void) | null {
+    const real = fs.existsSync(root) ? fs.realpathSync.native(root) : path.resolve(root);
+    const key = createHash('sha1').update(process.platform === 'win32' ? real.toLowerCase() : real).digest('hex').slice(0, 16);
+    const within = (base: string, target: string) => {
+      const rel = path.relative(base, target);
+      return !path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep);
+    };
+    const guard = tryAcquireFreebuff(path.join(this.locksDir, 'workspaces.guard'), taskId);
+    if (!guard) return null;
+    try {
+      for (const name of fs.readdirSync(this.locksDir)) {
+        if (!/^[a-f0-9]{16}\.lock$/.test(name)) continue;
+        const file = path.join(this.locksDir, name);
+        const holder = readHolder(file);
+        if (!holder) {
+          if (fs.existsSync(file)) throw new TaskInputError('Verrou de dossier illisible. Vérifie les tâches actives et le fichier ' + file);
           continue;
         }
-        await new Promise((r) => setTimeout(r, 1000));
+        if (!isPidAlive(holder.pid)) continue;
+        if (!holder.workspace || within(real, holder.workspace) || within(holder.workspace, real)) return null;
       }
+      const lease = tryAcquireFreebuff(path.join(this.locksDir, key + '.lock'), taskId, real);
+      return lease ? () => lease.release() : null;
+    } finally { guard.release(); }
+  }
+
+  private async acquireWorkspace(root: string, taskId: string, signal: AbortSignal): Promise<() => void> {
+    while (!signal.aborted) {
+      const release = this.tryWorkspace(root, taskId);
+      if (release) return release;
+      await new Promise((resolve) => setTimeout(resolve, 150));
     }
-    return () => {
-      fs.rmSync(lockFile, { force: true });
-      releaseLocal();
-      if (this.wsChains.get(key) === chain) this.wsChains.delete(key);
-    };
+    throw new Error('cancelled');
   }
 
   private async execute(id: string, job: Job): Promise<void> {

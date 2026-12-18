@@ -7,6 +7,7 @@ import { killTree, processAlive, processImage } from './pty.js';
 export interface LockHolder {
   pid: number;
   taskId: string;
+  workspace?: string;
   childPid?: number;
   /** Nom de l'exécutable lancé (freebuff.exe…), vérifié avant de tuer un orphelin. */
   childImage?: string;
@@ -34,9 +35,9 @@ function reapOrphan(holder: LockHolder): void {
   if (image && image.replace(/\.exe$/, '').endsWith(expected)) killTree(holder.childPid);
 }
 
-export function tryAcquireFreebuff(lockFile: string, taskId: string): FreebuffLease | null {
+export function tryAcquireFreebuff(lockFile: string, taskId: string, workspace?: string): FreebuffLease | null {
   fs.mkdirSync(path.dirname(lockFile), { recursive: true });
-  const holderInfo: LockHolder = { pid: process.pid, taskId, since: new Date().toISOString() };
+  const holderInfo: LockHolder = { pid: process.pid, taskId, workspace, since: new Date().toISOString() };
   const existing = readHolder(lockFile);
   if (existing && processAlive(existing.pid)) return null;
   const tmp = lockFile + '.' + randomUUID();
@@ -58,7 +59,7 @@ export function tryAcquireFreebuff(lockFile: string, taskId: string): FreebuffLe
     fs.linkSync(tmp, lockFile);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'EEXIST') {
-      if (!readHolder(lockFile)) throw new Error('Verrou Freebuff illisible : ' + lockFile);
+      if (fs.existsSync(lockFile) && !readHolder(lockFile) && fs.existsSync(lockFile)) throw new Error('Verrou illisible : ' + lockFile);
       return null;
     }
     throw e;

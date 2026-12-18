@@ -50,6 +50,7 @@ const effortName = wantedEffort && known[1].includes(wantedEffort) ? LABEL[wante
 const stamp = () => new Date().toISOString().replace(/:/g, '-');
 const startDir = path.join(chats, stamp());
 fs.mkdirSync(startDir, { recursive: true });
+if (process.env.FAKE_FB_AMBIGUOUS) fs.mkdirSync(startDir + '-other');
 let logFile = path.join(startDir, 'log.jsonl');
 const log = (level, msg, data) => fs.appendFileSync(logFile, `${JSON.stringify({ level, timestamp: new Date().toISOString(), pid: process.pid, msg, data })}\n`);
 

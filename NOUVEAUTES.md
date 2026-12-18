@@ -13,6 +13,7 @@ Ce qui change pour toi, en clair. Le tableau de bord l'affiche dans l'onglet « 
 
 ## 2026-12-18
 
+- Corrigé : les écritures dans un dossier et ses sous-dossiers sont coordonnées entre processus. Freebuff suspend un démarrage si plusieurs conversations apparaissent.
 - Nouveau : le tableau de bord affiche les workers Freebuff, les décisions, les incidents et les corrections automatiques.
 - Nouveau : tu peux reprendre une tâche, envoyer une consigne ou prévisualiser une annulation depuis sa fiche.
 - Corrigé : le tableau écarte les réponses tardives et signale les déconnexions et les erreurs d’annulation.

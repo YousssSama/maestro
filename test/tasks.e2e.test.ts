@@ -325,6 +325,27 @@ describe('TaskManager — bout en bout avec un faux fournisseur', () => {
     expect(order.slice(0, 2).sort()).toEqual(['start-C', 'start-D']);
   }, 40_000);
 
+  it('sérialise deux racines imbriquées entre gestionnaires et annule une attente', async () => {
+    const { manager, ws, store } = await env(() => ({ delayMs: 350, content: 'ok' }));
+    const sub = path.join(ws, 'app');
+    fs.mkdirSync(sub);
+    const peer = new TaskManager(manager.cfg, store);
+    const first = manager.start({ task: 'parent', workspace: ws });
+    const nested = peer.start({ task: 'enfant', workspace: sub });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(peer.get(nested.id)?.status).toBe('queued');
+    await manager.wait(first.id, 5000);
+    const done = await peer.wait(nested.id, 5000);
+    expect(done.status).toBe('done');
+    expect(Date.parse(done.startedAt!)).toBeGreaterThanOrEqual(Date.parse(manager.get(first.id)!.endedAt!));
+    const busy = manager.start({ task: 'enfant', workspace: sub });
+    const parent = peer.start({ task: 'parent', workspace: ws });
+    peer.cancel(parent.id);
+    expect((await peer.wait(parent.id, 5000)).status).toBe('cancelled');
+    expect(() => peer.previewRevert(first.id)).toThrow(/verrouiller/);
+    await manager.wait(busy.id, 5000);
+  });
+
   it('refuse de démarrer sans clé API pour un fournisseur distant', async () => {
     const { ws, manager } = await env(() => ({ content: 'x' }));
     manager.cfg.provider.apiKey = undefined;

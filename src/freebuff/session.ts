@@ -10,7 +10,7 @@ import { BLOCKING_STATES, classifyScreen, inputIsEmpty, type MenuModel, parseMod
 import { digestTurn, readTranscript, type TurnDigest, userCount } from './transcript.js';
 import { type FbEvent, LogTail, TurnTracker, type TurnStatus } from './turn.js';
 
-export type BlockKind = ScreenState | 'auth' | 'exited' | 'startup_timeout' | 'missing_chat';
+export type BlockKind = ScreenState | 'auth' | 'exited' | 'startup_timeout' | 'missing_chat' | 'ambiguous_chat';
 
 /** Freebuff attend une action humaine (ou ne peut pas démarrer) : maestro s'arrête et rend la main. */
 export class FreebuffBlocked extends Error {
@@ -224,7 +224,8 @@ export class FreebuffSession {
     }
     if (!this.o.continueId) {
       const fresh = [...this.startupTails.keys()].sort();
-      if (fresh.length) this.chatDir = path.join(this.chats, fresh.at(-1)!);
+      if (fresh.length > 1) throw new FreebuffBlocked('ambiguous_chat', 'Plusieurs conversations détectées au démarrage. Aucun envoi.');
+      if (fresh.length) this.chatDir = path.join(this.chats, fresh[0]!);
     }
     for (const tail of this.startupTails.values()) {
       if (tail.read().some((e) => e.kind === 'auth_missing')) this.authMissing = true;

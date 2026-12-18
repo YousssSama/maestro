@@ -67,11 +67,11 @@ Tâches (sans passer par Claude)
       --reasoning <niveau>    Freebuff : adaptive (défaut) | auto (maximum) | instant | balanced | high | max | ultra
       --model <id>            Modèle (Freebuff : fournisseur/modèle ; API : défaut de la config)
       --max-steps <n>         Budget d'étapes (worker API)
-      --context <f1,f2>       Fichiers à précharger
+      --context <f1,f2>       Chemins à lire pour Freebuff, contenu accessible transmis en API
   tasks [--limit N]           Liste les tâches
   show <id>                   Rapport d'une tâche (id complet ou derniers caractères)
   diff <id> [chemin]          Diff des modifications d'une tâche
-  continue <id> "<message>"   Relance le worker avec des consignes [--reasoning <niveau>]
+  continue <id> "<message>"   Relance le worker avec des consignes [--reasoning <niveau>] [--reviewed]
   revert <id> [--dry-run] [--force]       Annule les modifications d'une tâche
   cancel <id>                 Annule une tâche en cours
 

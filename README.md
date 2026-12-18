@@ -331,8 +331,9 @@ supplémentaires ont chacun un répertoire sous `~/.maestro/freebuff-workers/`, 
 leurs conversations et leur verrou. Maestro ne copie aucun jeton. L’existence d’un fichier de
 connexion reste une indication locale. Seul Freebuff peut confirmer la disponibilité simultanée.
 
-Lance des tâches dans des dossiers indépendants ou des worktrees distincts. Un même dossier
-reste sérialisé. Une reprise retrouve son profil. Un écran bloquant met le profil en pause.
+Lance des tâches dans des dossiers indépendants ou des worktrees distincts. Un dossier et ses sous-dossiers partagent l’exclusion en écriture entre les
+processus qui utilisent le même répertoire Maestro. Si plusieurs conversations apparaissent
+au démarrage, le worker s’arrête avant l’envoi. Une reprise retrouve son profil. Un écran bloquant met le profil en pause.
 Après intervention, reprends la tâche ou lance `maestro freebuff unblock 2` pour le réactiver.
 Les autres profils disponibles traitent les tâches indépendantes. Le plafond local journalier
 s’applique à l’ensemble des profils. Les limites du fournisseur continuent de s’appliquer.

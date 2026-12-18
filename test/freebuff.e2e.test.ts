@@ -168,6 +168,15 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(t.verifyResult).toBeUndefined();
   });
 
+  it('refuse deux conversations candidates avant tout envoi', async () => {
+    process.env.FAKE_FB_AMBIGUOUS = '1';
+    const result = await run({ task: '@write forbidden.txt no', workspace: ws });
+    expect(result.status).toBe('blocked');
+    expect(result.freebuff?.blockKind).toBe('ambiguous_chat');
+    expect(result.freebuff?.turns).toBe(0);
+    expect(fs.existsSync(path.join(ws, 'forbidden.txt'))).toBe(false);
+  });
+
   it('jeton absent : refus immédiat, sans lancer Freebuff', () => {
     fs.rmSync(path.join(fbHome, 'credentials.json'));
     expect(() => manager.start({ task: '@write x.txt x', workspace: ws })).toThrow(/pas connecté/);
