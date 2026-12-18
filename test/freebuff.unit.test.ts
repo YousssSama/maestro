@@ -130,6 +130,11 @@ describe('TurnTracker : détection de fin de tour', () => {
 });
 
 describe('écran Freebuff', () => {
+  it('reconnaît les demandes de vérification humaine, alertes de compte et mises à jour obligatoires', () => {
+    expect(classifyScreen('Verify that you are human').state).toBe('human_check');
+    expect(classifyScreen('Your account has been suspended').state).toBe('account_warning');
+    expect(classifyScreen('Update Freebuff to continue').state).toBe('forced_update');
+  });
   it('zone de saisie prête et modèle de la barre d\'état (écran réel)', () => {
     const info = classifyScreen(fixture('screen-idle.txt'));
     expect(info.state).toBe('idle');

@@ -11,6 +11,9 @@ export type ScreenState =
   | 'paywall'
   | 'session_limit'
   | 'confirm_spend'
+  | 'human_check'
+  | 'account_warning'
+  | 'forced_update'
   | 'released'
   | 'starting'
   | 'busy'
@@ -18,7 +21,10 @@ export type ScreenState =
   | 'unknown';
 
 /** Écrans sur lesquels maestro s'arrête et rend la main à l'humain, sans jamais appuyer sur une touche. */
-export const BLOCKING_STATES: ReadonlySet<ScreenState> = new Set(['login', 'takeover', 'paywall', 'session_limit', 'confirm_spend', 'released']);
+export const BLOCKING_STATES: ReadonlySet<ScreenState> = new Set([
+  'login', 'takeover', 'paywall', 'session_limit', 'confirm_spend', 'released',
+  'human_check', 'account_warning', 'forced_update',
+]);
 
 export interface ScreenInfo {
   state: ScreenState;
@@ -31,6 +37,9 @@ export interface ScreenInfo {
 }
 
 const RULES: Array<{ state: ScreenState; re: RegExp }> = [
+  { state: 'human_check', re: /verify (?:that )?you(?: are|'re) (?:a )?human|human verification required|complete the captcha/i },
+  { state: 'account_warning', re: /your (?:Freebuff )?account (?:is|has been) (?:suspended|restricted|disabled)|account warning:/i },
+  { state: 'forced_update', re: /update Freebuff to continue|Freebuff update required|this version of Freebuff is no longer supported/i },
   { state: 'login', re: /Press ENTER to log ?in|Log ?in to Freebuff|Sign in to Freebuff to (?:start|continue)|Waiting for (?:you to )?(?:log ?in|sign in)/i },
   {
     state: 'takeover',

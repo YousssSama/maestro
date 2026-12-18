@@ -198,6 +198,7 @@ function onKey(chunk) {
         return render();
       }
       input += s.slice(0, end);
+      if (input.includes('@late-paywall')) mode = 'paywall';
       s = s.slice(end + 6);
       pasting = false;
       continue;

@@ -93,6 +93,7 @@ function toolArgs(t: ToolUse): Record<string, unknown> {
 }
 
 const STATUS_MAP: Record<Exclude<TurnResult['status'], 'completed'>, { status: Task['status']; reason: (d?: string) => string }> = {
+  blocked: { status: 'blocked', reason: (d) => d ?? 'Freebuff attend une intervention' },
   error: { status: 'failed', reason: (d) => d ?? 'Freebuff a terminé le tour sur une erreur' },
   failed: { status: 'failed', reason: (d) => `Échec de l'agent Freebuff : ${d ?? 'erreur inconnue'}` },
   interrupted: { status: 'failed', reason: () => 'Le tour a été interrompu dans Freebuff' },
@@ -198,10 +199,13 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
       const turnStart = Date.now();
       const turnNo = st.turns + 1;
       d.event({ type: 'turn_start', turn: turnNo, kind, session: describeLedger(status) });
+      const stepsBefore = task.steps;
+      let submitted = false;
       const result = await session.turn(prompt, {
         deadline,
         deadlineReason: deadline === windowEnd && windowEnd < turnDeadline ? 'session_boundary' : 'timeout',
         signal,
+        onSubmitted: () => { submitted = true; },
         onEvent: (e: FbEvent) => {
           if (e.kind === 'step_start') {
             task.steps += 1;
@@ -213,6 +217,11 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
             d.event({ type: 'freebuff', message: 'Freebuff annonce la fin de la session.' });
           }
         },
+      }).catch((err: unknown): TurnResult => {
+        // Un blocage peut survenir après une écriture. Terminer le bilan avant de rendre la main.
+        const reason = redactSecrets(err instanceof Error ? err.message : String(err));
+        const status = signal.aborted ? 'cancelled' : err instanceof FreebuffBlocked ? 'blocked' : 'error';
+        return { status, detail: reason, latencyMs: Date.now() - turnStart, steps: task.steps - stepsBefore, digest: null };
       });
       lastTurn = result;
       // Freebuff peut changer de modèle en cours de route (Flash Fast indisponible → repli sur
@@ -221,6 +230,7 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
       st.model = after.model ?? st.model;
       st.effort = after.effort ?? st.effort;
 
+      if (result.status !== 'completed') await session.close();
       // Bilan du tour
       const delta = snapshot.afterTurn();
       for (const c of sentinelChanges(sentinel, sentinelSnapshot(ws.root))) {
@@ -229,8 +239,11 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
       for (const rel of delta.changed.filter(isSensitiveWorkspacePath)) {
         warn(`Configuration d'agent ou d'automatisation modifiée dans le dossier : ${rel} (hooks, serveurs MCP, CI — relis-la avant de lancer un outil)`);
       }
-      st.turns = turnNo;
-      st.latenciesMs.push(result.latencyMs);
+      // Si l’écran a bloqué le collage, la reprise doit encore transmettre le brief initial.
+      if (submitted) {
+        st.turns = turnNo;
+        st.latenciesMs.push(result.latencyMs);
+      }
       const digest = result.digest;
       if (digest) {
         st.credits += digest.credits;
@@ -261,6 +274,7 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
       d.event({
         type: 'turn_end',
         turn: turnNo,
+        submitted,
         status: result.status,
         latencyMs: result.latencyMs,
         steps: result.steps,
@@ -300,8 +314,11 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
       final = { status: 'blocked', reason: err.message };
     } else throw err;
   } finally {
-    if (session) await session.close();
-    model?.restore();
+    try {
+      await session?.close();
+    } finally {
+      model?.restore();
+    }
   }
 
   // Bilan de la passe

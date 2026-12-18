@@ -22,6 +22,9 @@ export class FreebuffBlocked extends Error {
 }
 
 const BLOCK_TEXT: Partial<Record<ScreenState, string>> = {
+  human_check: 'Freebuff demande une vérification humaine. Termine-la dans le client officiel.',
+  account_warning: 'Freebuff affiche un avertissement de compte. Consulte le client officiel.',
+  forced_update: 'Freebuff demande une mise à jour. Vérifie la compatibilité de la nouvelle version.',
   login: `Freebuff demande une connexion. ${LOGIN_HINT}`,
   takeover:
     "Freebuff propose de reprendre une session ouverte ailleurs (Desktop ou une autre CLI). maestro ne prend jamais la place d'une autre session : ferme-la toi-même, ou reprends la main dans Freebuff, puis relance.",
@@ -106,10 +109,11 @@ export interface TurnOptions {
   /** Ce que signifie l'atteinte de la limite : délai du tour, ou frontière de la session d'une heure. */
   deadlineReason: 'timeout' | 'session_boundary';
   signal: AbortSignal;
+  onSubmitted?: () => void;
   onEvent?: (e: FbEvent) => void;
 }
 
-export type TurnResultStatus = TurnStatus | 'timeout' | 'session_boundary' | 'cancelled' | 'exited';
+export type TurnResultStatus = TurnStatus | 'timeout' | 'session_boundary' | 'cancelled' | 'exited' | 'blocked';
 
 export interface TurnResult {
   status: TurnResultStatus;
@@ -250,13 +254,22 @@ export class FreebuffSession {
     this.publishScreen();
   }
 
+  private checkInput(composing = false): void {
+    if (this.o.signal?.aborted) throw new Error('cancelled');
+    if (this.pty.exit) throw new FreebuffBlocked('exited', `Freebuff s'est arrêté (code ${this.pty.exit.exitCode}).`);
+    const info = classifyScreen(this.pty.screen());
+    if (BLOCKING_STATES.has(info.state)) throw new FreebuffBlocked(info.state, describeBlock(info));
+    // Pendant la saisie, le texte remplace l’invite. La barre du modèle doit rester visible.
+    if (info.state !== 'idle' && !(composing && info.state === 'unknown' && info.model)) {
+      throw new FreebuffBlocked(info.state, 'Zone de saisie Freebuff non reconnue. Vérifie la session avant de reprendre.');
+    }
+  }
+
   /** Envoie un message et suit le tour jusqu'à son terme (ou la limite). */
   async turn(prompt: string, o: TurnOptions): Promise<TurnResult> {
-    if (this.pty.exit) throw new FreebuffBlocked('exited', `Freebuff s'est arrêté (code ${this.pty.exit.exitCode}).`);
-    const info0 = classifyScreen(this.pty.screen());
-    if (BLOCKING_STATES.has(info0.state)) throw new FreebuffBlocked(info0.state, describeBlock(info0));
+    this.checkInput();
     const tail = this.turnTail!;
-    tail.read(); // purge : seuls comptent les événements postérieurs à l'envoi
+    if (tail.read().some((e) => e.kind === 'auth_missing')) throw new FreebuffBlocked('auth', LOGIN_HINT);
     const usersBefore = userCount(readTranscript(this.chatDir!));
     const submittedAt = Date.now();
     const tracker = new TurnTracker(submittedAt);
@@ -265,19 +278,25 @@ export class FreebuffSession {
     this.pty.write(`\x1b[200~${prompt}\x1b[201~`);
     for (let i = 0; i < 30 && inputIsEmpty(this.pty.screen()); i++) await sleep(100);
     await sleep(250);
+    this.checkInput(true);
     this.pty.write('\r');
+    o.onSubmitted?.();
 
     let resent = false;
     let status: TurnResultStatus | null = null;
     let detail: string | undefined;
     for (;;) {
-      for (const e of tail.read()) if (tracker.push(e)) o.onEvent?.(e);
+      for (const e of tail.read()) {
+        if (e.kind === 'auth_missing') throw new FreebuffBlocked('auth', LOGIN_HINT);
+        if (tracker.push(e)) o.onEvent?.(e);
+      }
       const now = Date.now();
       const scr = this.pty.screen();
       const info = classifyScreen(scr);
       if (BLOCKING_STATES.has(info.state)) throw new FreebuffBlocked(info.state, describeBlock(info));
       // Entrée perdue (rare) : le texte est encore dans la zone de saisie et rien n'est parti.
-      if (!tracker.started && !resent && now - submittedAt > 5000 && !inputIsEmpty(scr) && info.state !== 'starting' && info.state !== 'busy') {
+      if (!o.signal.aborted && !tracker.started && !resent && now - submittedAt > 5000 && !inputIsEmpty(scr) && info.state !== 'starting' && info.state !== 'busy') {
+        this.checkInput(true);
         this.pty.write('\r');
         resent = true;
       }
@@ -343,9 +362,11 @@ export class FreebuffSession {
    * lecture, puis Échap. Aucune sélection, aucun tour, aucune dépense.
    */
   async listModels(): Promise<MenuModel[]> {
+    this.checkInput();
     this.pty.write('/model');
     for (let i = 0; i < 30 && !this.pty.screen().includes('/model'); i++) await sleep(100);
     await sleep(300);
+    this.checkInput(true);
     this.pty.write('\r');
     let models: MenuModel[] = [];
     for (let i = 0; i < 30; i++) {
@@ -369,14 +390,18 @@ export class FreebuffSession {
     this.publishScreen();
     const tree = this.pty.exit ? [] : descendants(this.pty.pid);
     // Sur un écran qui attend une décision humaine, aucune touche : Entrée y vaudrait acceptation.
-    const blocking = !this.pty.exit && BLOCKING_STATES.has(classifyScreen(this.pty.screen()).state);
-    if (!this.pty.exit && !blocking) {
+    const acceptsInput = () => !this.pty.exit && !BLOCKING_STATES.has(classifyScreen(this.pty.screen()).state);
+    if (acceptsInput()) {
       this.pty.write('\x1b');
       await sleep(300);
-      this.pty.write('/exit');
-      await sleep(300);
-      this.pty.write('\r');
-      await this.pty.waitExit(6000);
+      if (acceptsInput() && inputIsEmpty(this.pty.screen())) {
+        this.pty.write('/exit');
+        await sleep(300);
+        if (acceptsInput() && this.pty.screen().includes('/exit')) {
+          this.pty.write('\r');
+          await this.pty.waitExit(6000);
+        }
+      }
     }
     if (!this.pty.exit) await this.pty.killTree();
     for (const pid of tree) if (processAlive(pid)) killTree(pid);

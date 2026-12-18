@@ -146,10 +146,22 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(fs.existsSync(path.join(fbHome, 'forbidden-enter.txt'))).toBe(false);
   });
 
-  it('écran de quota pendant le tour : arrêt sans confirmer', async () => {
-    const t = await run({ task: '@paywall', workspace: ws });
+  it('écran bloquant apparu entre le collage et Entrée : aucune validation', async () => {
+    const t = await run({ task: '@late-paywall', workspace: ws });
     expect(t.status).toBe('blocked');
+    expect(t.freebuff?.turns).toBe(0);
+    expect(events(t.id).some((e) => e.type === 'turn_end' && e.submitted === false)).toBe(true);
+    expect(fs.existsSync(path.join(fbHome, 'forbidden-enter.txt'))).toBe(false);
+  });
+
+  it('écran de quota pendant le tour : arrêt sans confirmer', async () => {
+    const t = await run({ task: '@write partial.txt before-block\n@paywall', workspace: ws });
+    expect(t.status).toBe('blocked');
+    expect(t.freebuff?.turns).toBe(1);
     expect(t.reason).toMatch(/pas assez d'heures/);
+    expect(events(t.id).some((e) => e.type === 'turn_end' && e.status === 'blocked')).toBe(true);
+    expect(manager.diff(t.id)).toContain('+before-block');
+    expect(manager.revert(t.id).reverted).toEqual(['partial.txt']);
     expect(fs.existsSync(path.join(fbHome, 'forbidden-enter.txt'))).toBe(false);
   });
 

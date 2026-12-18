@@ -21,7 +21,7 @@ export function freebuffBrief(o: { task: string; mode: TaskMode; verify?: string
   if (o.contextFiles.length) rules.push(`- Read these files first: ${o.contextFiles.join(', ')}`);
   if (o.verify) rules.push(`- Acceptance check: \`${o.verify}\` must exit with code 0. Run it yourself before you finish.`);
   rules.push('- End with a short summary: what you changed (files), what you verified, anything left undone.');
-  return `${clean(o.task)}\n\n---\nWorking rules from the orchestrator:\n${rules.join('\n')}`;
+  return clean(`${clean(o.task)}\n\n---\nWorking rules from the orchestrator:\n${rules.join('\n')}`);
 }
 
 export function freebuffFixMessage(command: string, exitCode: number | null, output: string, attempt: number, max: number): string {
