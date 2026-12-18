@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { launchBatch } from '../src/batch.js';
+import { startDashboard } from '../src/dashboard.js';
 import { capabilities } from '../src/capabilities.js';
 import { ledgerFor } from '../src/freebuff/worker.js';
 import { formatReport } from '../src/report.js';
@@ -66,6 +67,28 @@ describe('TaskManager — bout en bout avec un faux fournisseur', () => {
     expect((await manager.wait(t.id, 10000)).status).toBe('done');
     expect(mock.requests[0]!.messages[1]!.content).toContain('Compare 3 distinct architectures');
     expect(mock.requests[0]!.tools!.map((t) => t.function.name)).not.toContain('write_file');
+  });
+
+  it('tableau de bord : protège les actions, conserve la revue et rejette une reprise périmée', async () => {
+    const { ws, manager, store } = await env(() => ({ content: 'ok' }));
+    const t = await manager.wait(manager.start({ task: 'choix', workspace: ws }).id, 10000);
+    t.reviewRequired = true;
+    store.save(t);
+    const port = 48100 + Math.floor(Math.random() * 500);
+    const url = await startDashboard({ cfg: manager.cfg, manager, store, port, quiet: true });
+    const base = url + '/api/tasks/' + t.id;
+    const post = (name: string, extra = {}) => fetch(base + '/' + name, {
+      method: 'POST', headers: { 'x-maestro': '1' }, body: JSON.stringify({ updatedAt: t.updatedAt, message: 'suite', ...extra }),
+    });
+    expect((await fetch(base + '/preview')).status).toBe(200);
+    expect((await fetch(base + '/continue', { method: 'POST' })).status).toBe(403);
+    expect((await post('acknowledge')).status).toBe(200);
+    expect(manager.get(t.id)?.reviewRequired).toBe(true);
+    expect((await post('continue')).status).toBe(409);
+    expect((await post('continue', { reviewed: true })).status).toBe(202);
+    await manager.wait(t.id, 10000);
+    expect((await post('continue', { reviewed: true })).status).toBe(409);
+    expect(manager.get(t.id)?.runs).toBe(2);
   });
 
   it('recalcule les places API, le verrou et le plafond local sans ouvrir de session distante', async () => {

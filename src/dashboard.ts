@@ -13,7 +13,7 @@ import { resolveFreebuff } from './freebuff/resolve.js';
 import { ledgerFor } from './freebuff/worker.js';
 import { workers } from './freebuff/pool.js';
 import { ACTIVE_STATUSES, type TaskStore } from './store.js';
-import type { TaskManager } from './tasks.js';
+import { TaskInputError, type TaskManager } from './tasks.js';
 import { redactField, redactSecrets } from './redact.js';
 import { VERSION } from './version.js';
 
@@ -47,7 +47,7 @@ function send(res: http.ServerResponse, status: number, body: unknown, type = 'a
 export function startDashboard(o: DashboardOptions): Promise<string | null> {
   const allowedHosts = new Set([`127.0.0.1:${o.port}`, `localhost:${o.port}`]);
 
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     try {
       if (!allowedHosts.has(req.headers.host ?? '')) return send(res, 403, { error: 'host refusé' });
       const url = new URL(req.url ?? '/', `http://127.0.0.1:${o.port}`);
@@ -115,6 +115,8 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
           status: t.status,
           mode: t.mode,
           provider: t.provider,
+          workerId: t.freebuff?.workerId,
+          batch: t.batch,
           turns: t.freebuff?.turns ?? 0,
           warnings: t.warnings?.length ?? 0,
           reviewRequired: t.reviewRequired ?? false,
@@ -142,7 +144,12 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
         if (!task || !id) return send(res, 404, { error: 'tâche introuvable' });
 
         if (req.method === 'GET' && parts.length === 3) {
-          return send(res, 200, { task, events: o.store.events(id, 600) });
+          const { freebuff, ...publicTask } = task;
+          const { pendingPrompt, submission, ...publicWorker } = freebuff ?? {};
+          return send(res, 200, {
+            task: { ...publicTask, freebuff: freebuff ? { ...publicWorker, phase: submission?.phase } : undefined },
+            events: o.store.events(id, 600),
+          });
         }
         if (req.method === 'GET' && parts[3] === 'screen') {
           if (!o.cfg.freebuff.debugScreen) return send(res, 404, { error: 'Écran de diagnostic désactivé' });
@@ -163,6 +170,37 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
           }
           return send(res, 200, redactSecrets(diff), 'text/plain; charset=utf-8');
         }
+        if (req.method === 'GET' && parts[3] === 'preview') {
+          if (!o.manager) return send(res, 503, { error: 'Gestionnaire indisponible.' });
+          return send(res, 200, o.manager.previewRevert(id));
+        }
+        if (req.method === 'POST' && parts.length === 4 && ['resume', 'continue', 'acknowledge'].includes(parts[3]!)) {
+          if (req.headers['x-maestro'] !== '1') return send(res, 403, { error: 'en-tête x-maestro requis' });
+          if (!o.manager) return send(res, 503, { error: 'Gestionnaire indisponible.' });
+          const chunks: Buffer[] = [];
+          let size = 0;
+          for await (const chunk of req) {
+            if ((size += chunk.length) > 16_384) return send(res, 413, { error: 'Message trop long.' });
+            chunks.push(chunk);
+          }
+          let body;
+          try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+          catch { return send(res, 400, { error: 'Message JSON invalide.' }); }
+          const current = o.store.get(id);
+          if (!current || body?.updatedAt !== current.updatedAt || ACTIVE_STATUSES.has(current.status)) {
+            return send(res, 409, { error: 'La tâche a changé. Actualise le détail.' });
+          }
+          if (parts[3] === 'acknowledge') {
+            o.store.appendEvent(id, { type: 'acknowledged', run: current.runs, message: 'Incident lu. La revue reste indépendante.' });
+            return send(res, 200, { ok: true });
+          }
+          if (parts[3] === 'continue' && (typeof body.message !== 'string' || !body.message.trim())) {
+            return send(res, 400, { error: 'Ajoute une consigne de reprise.' });
+          }
+          const result = parts[3] === 'resume' ? o.manager.resume(id)
+            : o.manager.continue(id, body.message, { reviewed: body.reviewed === true });
+          return send(res, 202, { id, status: result.status, reason: result.reason });
+        }
         if (req.method === 'POST' && parts[3] === 'cancel') {
           if (req.headers['x-maestro'] !== '1') return send(res, 403, { error: 'en-tête x-maestro requis' });
           if (!ACTIVE_STATUSES.has(task.status)) return send(res, 409, { error: 'tâche déjà terminée' });
@@ -173,7 +211,7 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
       }
       return send(res, 404, { error: 'introuvable' });
     } catch (err) {
-      return send(res, 500, { error: (err as Error).message });
+      return send(res, err instanceof TaskInputError ? 409 : 500, { error: (err as Error).message });
     }
   });
 

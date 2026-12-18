@@ -390,7 +390,10 @@ Aucune bascule automatique n'existe : si Freebuff est bloqué, la tâche s'arrê
 
 Le serveur MCP démarre le tableau de bord sur **http://127.0.0.1:4317** (ou `node dist/cli.js dashboard`) :
 
-- Historique avec filtres, recherche et annulation.
+- L’en-tête affiche les profils Freebuff, les fenêtres disponibles, les quotas Claude et l’heure de dernière synchronisation. Un clic sur un profil occupé ouvre sa tâche.
+- Recherche par titre, dossier, identifiant de tâche ou de lot. Les alertes peuvent être marquées comme lues sans lever la revue.
+- L’onglet « Décisions et contrôles » regroupe consignes, choix de réflexion, corrections, résultats et fichiers à examiner. « Rapport » détaille les fichiers modifiés.
+- Reprise au dernier point, envoi d’une consigne et aperçu de l’annulation depuis la fiche. Une reprise avec incident exige une confirmation de revue. Les confirmations du fournisseur restent à effectuer dans son client.
 - Activité, étapes, outils, vérifications, alertes, rapport, diff et brief par tâche.
 - État local de Freebuff et durée restante de la fenêtre suivie par Maestro.
 

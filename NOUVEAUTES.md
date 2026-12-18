@@ -13,12 +13,23 @@ Ce qui change pour toi, en clair. Le tableau de bord l'affiche dans l'onglet « 
 
 ## 2026-12-18
 
+- Nouveau : le tableau de bord affiche les workers Freebuff, les décisions, les incidents et les corrections automatiques.
+- Nouveau : tu peux reprendre une tâche, envoyer une consigne ou prévisualiser une annulation depuis sa fiche.
+- Corrigé : le tableau écarte les réponses tardives et signale les déconnexions et les erreurs d’annulation.
+- Nouveau : plusieurs profils Freebuff peuvent travailler en parallèle sur des dossiers indépendants. Chaque profil demande sa propre connexion.
+- Nouveau : les lots permettent de confier plusieurs tâches avec leurs dépendances et une vérification par tâche.
+- Amélioré : l’annulation prend en compte les processus enfants et conserve les modifications partielles dans le diff.
+- Nouveau : la reprise retrouve un tour interrompu et suspend le renvoi si l’exécution est incertaine.
+- Amélioré : Maestro contrôle les changements de tests et de scripts avant de lancer sa vérification.
+- Nouveau : tu peux demander de comparer deux à quatre architectures en lecture seule.
+- Nouveau : les rapports se raccourcissent selon les quotas Claude et tu peux comparer la consommation entre deux essais.
+
 - Amélioré : l'en-tête du tableau de bord reste lisible sur un écran moins large.
 - Nouveau : l'onglet « Nouveautés » du tableau de bord résume ce qui change à chaque mise à jour.
 - Nouveau : tes limites Claude (session de 5 h et semaine) s'affichent dans le tableau de bord, dans la barre d'état de Claude Code et à la fin des rapports, avec l'heure de remise à zéro. Tu suis ta consommation d'un coup d'œil.
 - Nouveau : une alerte te prévient si une tâche modifie une configuration capable de lancer du code (hooks, serveurs MCP, agents, hooks git).
 - Amélioré : les clés et le contenu des fichiers `.env` sont aussi masqués dans l'écran Freebuff.
-- Nouveau : tu choisis le niveau de réflexion de Freebuff pour chaque tâche (Instant, Balanced, High, Max). Par défaut, maestro prend le plus élevé que le modèle propose.
+- Nouveau : tu choisis le niveau de réflexion de Freebuff pour chaque tâche (Instant, Balanced, High, Max). Le nouveau mode adaptatif ajuste le niveau à la tâche. Le mode auto conserve le maximum connu.
 - Nouveau : l'onglet « Écran Freebuff » montre en direct ce que fait Freebuff, et le tableau de bord affiche le temps restant de la session d'une heure.
 - Corrigé : plus de plafond de 6 sessions Freebuff par jour imposé par maestro : seules les limites de ton compte s'appliquent.
 - Nouveau : première version. Opus délègue le travail de code à Freebuff (gratuit) ou à une API bon marché ; maestro vérifie le résultat, montre le diff et peut tout annuler.

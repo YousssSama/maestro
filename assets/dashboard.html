@@ -159,6 +159,54 @@
   .k-nouveau { color: #16a34a; } .k-ameliore { color: #2563eb; } .k-corrige { color: #d97706; } .k-retire { color: var(--muted); }
   .fbtag { font-size: 10.5px; font-weight: 650; letter-spacing: .02em; color: #7c3aed; }
   @media (max-width: 860px) { main { grid-template-columns: 1fr; } aside { max-height: 40vh; } .stats { display: none; } }
+  .workers,.actions { display:flex; flex-wrap:wrap; gap:7px; align-items:center; }
+  .workers { width:100%; padding-top:10px; border-top:1px solid var(--line-2); }
+  .workers .pill { font-size:12px; }
+  .workers button { cursor:pointer; color:var(--run); }
+  #connection { margin-left:auto; font-size:12px; color:var(--muted); }
+  #connection[data-offline=true], #actionError { color:var(--err); }
+  .actions { margin:12px 0; }
+  .actions .btn:hover { border-color:var(--accent); color:var(--accent); }
+  .btn.primary { background:var(--text); color:var(--panel); }
+  .tabs { overflow-x:auto; }
+  .tab { white-space:nowrap; }
+  .sub, .reason, #actionText, .block { overflow-wrap:anywhere; }
+  dialog { border:1px solid var(--line); background:var(--panel); color:var(--text); border-radius:14px; padding:24px; width:min(94vw,540px); }
+  dialog::backdrop { background:#15192277; }
+  dialog h2 { font-size:19px; margin:0 0 12px; }
+  dialog textarea { width:100%; resize:vertical; border:1px solid var(--line); color:inherit; font:inherit; background:var(--bg); padding:12px; border-radius:8px; margin:10px 0; }
+  #actionText, #actionError { white-space:pre-wrap; }
+  #actionText { max-height:40vh; overflow:auto; }
+  dialog .actions { justify-content:flex-end; margin-bottom:0; }
+  @media(min-width:1200px) {
+    header { display:grid; grid-template-columns:auto auto auto auto 1fr; }
+    .workers { grid-row:2; grid-column:1/4; border:0; padding:0; }
+    .stats { grid-row:2; grid-column:4/6; }
+    .stat { min-width:82px; padding:5px 9px; }
+    .newsbtn { justify-self:end; }
+    #connection { margin-left:6px; }
+  }
+  .reason + .warnbox { margin-top:8px; }
+  @media(max-width:860px) {
+    header { padding:9px 12px; gap:7px; }
+    main { grid-template-rows:minmax(160px,30vh) minmax(0,1fr); grid-template-columns:minmax(0,1fr); }
+    .filters { padding:8px; gap:6px; }
+    .brand p, #provider { display:none; }
+    .brand { margin-right:auto; }
+    .newsbtn { order:-1; }
+    .brand { order:-2; }
+    .workers { gap:4px; }
+    #connection { font-size:11px; }
+    .workers strong { display:none; }
+    #fbpill { max-width:100%; }
+    .tab { padding:8px; }
+    .head { flex-wrap:wrap; }
+    .head h2 { overflow-wrap:anywhere; }
+    .pill { max-width:100%; white-space:normal; }
+    .grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .workers { padding-top:5px; }
+    .wrap { padding:14px; }
+  }
 </style>
 </head>
 <body>
@@ -176,10 +224,11 @@
       <div class="stat"><b id="stActive">–</b><span>Actives</span></div>
       <div class="stat"><b id="stTotal">–</b><span>Tâches</span></div>
       <div class="stat"><b id="stRate">–</b><span>Réussite</span></div>
-      <div class="stat"><b id="stSession">–</b><span>Session Freebuff</span></div>
+      <div class="stat"><b id="stSession">–</b><span>Sessions du jour</span></div>
       <div class="stat"><b id="stTokens">–</b><span>Tokens API</span></div>
-      <div class="stat"><b id="stCost">–</b><span>Coût total</span></div>
+      <div class="stat"><b id="stCost">–</b><span>Coût API</span></div>
     </div>
+    <div class="workers"><strong>Freebuff</strong><span class="workers-list actions" id="pool" style="margin:0"></span><span id="connection" role="status">Synchronisation…</span></div>
   </header>
   <main>
     <aside>
@@ -199,6 +248,14 @@
     </section>
   </main>
 </div>
+<dialog id="action">
+  <h2 id="actionTitle"></h2>
+  <div id="actionText"></div>
+  <textarea id="instructions" rows="4" maxlength="4000" aria-label="Consigne de reprise" placeholder="Indique ce que le worker doit faire ensuite…"></textarea>
+  <label id="reviewLabel"><input id="review" type="checkbox"> J’ai examiné les alertes, le diff et la commande de vérification.</label>
+  <p id="actionError" role="alert"></p>
+  <div class="actions"><button id="dismiss" class="btn">Fermer</button><button id="confirm" class="btn primary"></button></div>
+</dialog>
 <script>
 (() => {
   const $ = (s) => document.querySelector(s);
@@ -216,6 +273,15 @@
   const taskBadge = (t) => t.reviewRequired ? (t.status === 'done' ? '' : badge(t.status)) + '<span class="badge s-blocked">Revue requise</span>' : badge(t.status);
   const badge = (s) => `<span class="badge s-${esc(s)}">${esc(LABEL[s] || s)}</span>`;
 
+  let listVersion = 0, detailVersion = 0, screenVersion = 0, diffVersion = 0;
+  let lastSync = '';
+  function connection(ok) {
+    const el = $('#connection');
+    if (ok) lastSync = new Date().toLocaleTimeString('fr-FR');
+    el.dataset.offline = String(!ok);
+    el.textContent = (ok ? 'En ligne' : 'Déconnecté') + (lastSync ? ' · actualisé à ' + lastSync : '');
+  }
+
   async function getJSON(url) { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); }
 
   async function loadInfo() {
@@ -226,13 +292,21 @@
       $('#keydot').className = 'dot ' + (i.keyConfigured ? 'ok' : 'err');
       $('#provider').title = i.keyConfigured ? 'Clé API configurée' : 'Aucune clé API détectée par ce processus';
       const fb = i.freebuff;
-      const fbOk = fb.version && fb.auth;
-      $('#fbText').textContent = fb.version ? `Freebuff ${fb.version}${i.defaultProvider === 'freebuff' ? ' · par défaut' : ''}${fb.busyWith ? ' · occupé' : ''}` : 'Freebuff indisponible';
+      const profiles = fb.workers || [];
+      const fbOk = fb.version && profiles.some((w) => w.auth);
+      $('#pool').innerHTML = profiles.map((w) => {
+        const label = '#' + w.id + ' · ' + (w.busy ? 'En cours' : !w.auth ? 'À connecter' : w.paused ? 'En pause' : w.limited ? 'Plafond atteint' : 'Libre');
+        const time = w.remainingSeconds ? ' · ' + Math.ceil(w.remainingSeconds / 60) + ' min' : '';
+        const hint = w.busy ? w.taskId : !w.auth ? 'maestro freebuff login ' + w.id : w.paused ? 'Après intervention, maestro freebuff unblock ' + w.id : '';
+        return w.busy ? '<button class="pill" data-task="' + esc(w.taskId) + '" title="' + esc(hint) + '">' + esc(label + time) + '</button>'
+          : '<span class="pill" title="' + esc(hint) + '"><span class="dot ' + (w.available ? 'ok' : '') + '"></span>' + esc(label + time) + '</span>';
+      }).join('');
+      $('#fbText').textContent = fb.version ? `Freebuff ${fb.version}${i.defaultProvider === 'freebuff' ? ' · par défaut' : ''}${' · ' + profiles.filter((w) => w.available).length + '/' + profiles.length + ' libres'}` : 'Freebuff indisponible';
       $('#fbdot').className = 'dot ' + (fbOk ? 'ok' : 'err');
-      $('#fbpill').title = [fb.error, fb.auth ? 'Connecté' : 'Non connecté : lance freebuff login', fb.session, fb.busyWith ? 'Tâche en cours : ' + fb.busyWith : ''].filter(Boolean).join('\n');
-      $('#stSession').textContent = fb.remainingMs > 0 ? Math.round(fb.remainingMs / 60000) + ' min' : (fb.perDay > 0 ? (fb.perDay - fb.usedToday) + '/' + fb.perDay : 'libre');
+      $('#fbpill').title = [fb.error, profiles.filter((w) => w.auth).length + ' profil(s) avec connexion locale', fb.session].filter(Boolean).join('\n');
+      $('#stSession').textContent = fb.usedToday + (fb.perDay > 0 ? '/' + fb.perDay : '');
       $('#stSession').parentElement.title = fb.session;
-    } catch { /* hors ligne */ }
+    } catch { connection(false); }
   }
 
   // Limites Claude (5 h, semaine), relevées par la barre d'état de Claude Code.
@@ -283,6 +357,7 @@
     history.replaceState(null, '', '#nouveautes');
     renderList();
     await loadNews();
+    if (state.view !== 'news') return;
     const seen = newsSeen();
     const all = (news.entries || []).flatMap((e) => e.items.map((it) => newsKey(e, it)));
     newsUnseen = new Set(all.filter((k) => !seen.has(k)));
@@ -296,7 +371,7 @@
     if (state.filter === 'active' && !ACTIVE.has(t.status)) return false;
     if (state.filter === 'done' && (t.status !== 'done' || t.reviewRequired)) return false;
     if (state.filter === 'issues' && !t.reviewRequired && !['failed', 'blocked', 'interrupted', 'cancelled'].includes(t.status)) return false;
-    if (state.q) { const q = state.q.toLowerCase(); return (t.title + ' ' + t.workspace + ' ' + t.id).toLowerCase().includes(q); }
+    if (state.q) { const q = state.q.toLowerCase(); return (t.title + ' ' + t.workspace + ' ' + t.id + ' ' + (t.batch?.id || '') + ' ' + (t.batch?.key || '')).toLowerCase().includes(q); }
     return true;
   }
 
@@ -318,7 +393,7 @@
     el.innerHTML = items.map((t) => `
       <button class="item" data-id="${esc(t.id)}" aria-current="${t.id === state.selected}">
         <div class="row"><span class="title">${esc(t.title)}</span>${taskBadge(t)}</div>
-        <div class="meta">${t.provider === 'freebuff' ? '<span class="fbtag">FREEBUFF</span>' : ''}<span>${esc(base(t.workspace))}</span><span>${t.provider === 'freebuff' ? t.turns + ' tour(s)' : t.steps + ' ét.'}</span>${t.mode === 'code' || t.files ? `<span>${t.files} fich.</span>` : '<span>lecture</span>'}${t.warnings ? `<span title="alertes">⚠ ${t.warnings}</span>` : ''}${t.provider === 'freebuff' ? '' : `<span>${fmtCost(t.usage.costUsd)}</span>`}<span>${ago(t.createdAt)}</span></div>
+        <div class="meta">${t.provider === 'freebuff' ? '<span class="fbtag">FREEBUFF ' + (t.workerId ? '#' + esc(t.workerId) : '') + '</span>' : ''}<span>${esc(base(t.workspace))}</span><span>${t.provider === 'freebuff' ? t.turns + ' tour(s)' : t.steps + ' ét.'}</span>${t.mode === 'code' || t.files ? `<span>${t.files} fich.</span>` : '<span>lecture</span>'}${t.warnings ? `<span title="alertes">⚠ ${t.warnings}</span>` : ''}${t.provider === 'freebuff' ? '' : `<span>${fmtCost(t.usage.costUsd)}</span>`}<span>${ago(t.createdAt)}</span></div>
       </button>`).join('');
   }
 
@@ -344,6 +419,9 @@
       case 'created': return row('sys', '＋', `Tâche créée · ${esc(e.mode)} · ${esc(e.model)}`);
       case 'continued': return row('say', '↻', `<b>Relance n°${esc(e.run)} par l'orchestrateur</b><div class="say" style="margin-top:4px">${esc(e.message)}</div>`);
       case 'status': return row(e.status === 'done' ? 'ok' : ['failed', 'cancelled'].includes(e.status) ? 'err' : 'sys', '●', `Statut : <b>${esc(LABEL[e.status] || e.status)}</b>${e.reason ? ' — ' + esc(e.reason) : ''}`);
+      case 'report_size': return row('sys', '↘', esc(e.avoidedChars) + ' caractères retirés du rapport');
+      case 'resumed': return row('sys', '↻', 'Reprise au point enregistré');
+      case 'decision': case 'acknowledged': case 'reviewed': case 'recovery':
       case 'notice': case 'freebuff': return row('sys', 'i', esc(e.message));
       case 'warning': return row('err', '⚠', `<b>${esc(e.message)}</b>`);
       case 'turn_start': return row('call', '⇢', `<b>Tour ${esc(e.turn)}</b> envoyé à Freebuff (${e.kind === 'fix' ? 'correction après vérification' : e.kind === 'followup' ? 'suivi de l\'orchestrateur' : 'brief'})${e.session ? ` <span class="muted">· ${esc(e.session)}</span>` : ''}`);
@@ -388,9 +466,22 @@
     if (!showScreen && state.tab === 'screen') state.tab = 'activity';
     const fb = t.freebuff || { turns: 0, latenciesMs: [] };
     const lat = fb.latenciesMs.length ? fb.latenciesMs.reduce((a, b) => a + b, 0) / fb.latenciesMs.length : 0;
+    const worker = state.info?.freebuff?.workers?.find((w) => w.id === fb.workerId);
+    const decisions = d.events.filter((e) => ['decision','continued','reviewed','recovery','acknowledged','resumed'].includes(e.type));
+    const checks = d.events.filter((e) => e.type === 'verify_end');
+    const fixes = fbt ? d.events.filter((e) => e.type === 'turn_start' && e.kind === 'fix').length
+      : d.events.filter((e) => e.type === 'verify_start' && e.attempt > 1).length;
+    const incident = !active && (t.reviewRequired || t.status !== 'done' || t.warnings?.length);
+    const acknowledged = d.events.some((e) => e.type === 'acknowledged' && e.run === t.runs);
+    const actions = active ? '' : '<div class="actions">' +
+      (['interrupted','blocked'].includes(t.status) && !t.reviewRequired ? '<button class="btn" data-action="resume">Reprendre au dernier point</button>' : '') +
+      '<button class="btn primary" data-action="continue">Envoyer une consigne</button>' +
+      (t.mode === 'code' ? '<button class="btn" data-action="preview">Prévisualiser l’annulation</button>' : '') +
+      (incident ? acknowledged ? '<span class="muted">Incident lu</span>' : '<button class="btn" data-action="acknowledge">Marquer comme lu</button>' : '') + '</div>';
     const tabs = [
       ['activity', 'Activité', events.length],
       ...(showScreen ? [['screen', 'Diagnostic Freebuff', '']] : []),
+      ['review', 'Décisions et contrôles', fixes || ''],
       ['report', 'Rapport', ''],
       ...(t.mode === 'code' || t.files.length ? [['diff', 'Diff', t.files.length]] : []),
       ['brief', 'Brief', ''],
@@ -400,6 +491,18 @@
     let body = '';
     if (state.tab === 'activity') body = `<div class="timeline">${events.join('') || '<p class="muted">Pas encore d\'activité.</p>'}</div>`;
     if (state.tab === 'screen') body = `<p class="muted" style="margin:0 0 8px">Écran du pseudo-terminal Freebuff (publicités comprises), ${active ? 'en direct' : 'dernier état'}. Surface de supervision : en cas de doute, annule la tâche.</p><pre class="screen">${esc(state.screen) || 'Pas encore d\'écran.'}</pre>`;
+    if (state.tab === 'review') {
+      body = '<div class="block"><h3>Décisions et consignes</h3>' +
+        (t.alternatives ? '<p>Comparaison de ' + esc(t.alternatives) + ' architectures</p><div class="prose">' + esc(t.summary) + '</div>' : '') +
+        '<div class="timeline">' + (decisions.map(eventRow).join('') || '<span class="muted">Aucune décision enregistrée.</span>') + '</div></div>' +
+        '<div class="block"><h3>Corrections automatiques · ' + fixes + '</h3>' +
+        (checks.map(eventRow).join('') || '<span class="muted">Aucune vérification terminée.</span>') + '</div>';
+      if (t.audit) body += '<div class="block"><h3>Contrôle indépendant · ' + esc(t.audit.changed) + ' changement(s)</h3>' +
+        (t.audit.incomplete ? '<p>Couverture incomplète</p>' : '') +
+        (t.audit.suspicious.length ? 'À examiner<br>' + t.audit.suspicious.map(esc).join('<br>') : 'Aucun changement de test suspect relevé.') + '</div>';
+      const avoided = d.events.reduce((n, e) => n + (e.type === 'report_size' ? Number(e.avoidedChars) : 0), 0);
+      if (avoided) body += '<div class="block">' + avoided + ' caractères retirés des rapports MCP visibles.</div>';
+    }
     if (state.tab === 'report') {
       body = `<div class="block"><h3>${fbt ? 'Réponse de Freebuff' : 'Résumé du worker'}</h3><div class="prose">${t.summary ? esc(t.summary) : '<span class="muted">' + (active ? 'Disponible à la fin de la tâche.' : 'Aucun résumé.') + '</span>'}</div></div>`;
       if (t.mode === 'code' || t.files.length) {
@@ -415,8 +518,11 @@
     const scroller = el;
     const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
     const prevTop = scroller.scrollTop;
+    const expanded = [...el.querySelectorAll('details')].map((node) => node.open);
     el.innerHTML = `<div class="wrap">
       <div class="head"><div style="flex:1;min-width:0"><h2>${esc(t.title)}</h2><div class="sub">${esc(t.id)} · ${esc(t.workspace)}</div></div>${taskBadge(t)}${active ? '<button class="btn" id="cancel">Annuler</button>' : ''}</div>
+      ${actions}
+      ${t.batch ? '<div class="sub">Lot ' + esc(t.batch.id) + ' · ' + esc(t.batch.key) + (t.batch.dependsOn.length ? ' · après ' + t.batch.dependsOn.map(esc).join(', ') : '') + '</div>' : ''}
       ${t.reason && !active ? `<div class="reason ${t.status === 'failed' ? 'err' : ''}">${esc(t.reason)}</div>` : ''}
       ${t.warnings && t.warnings.length ? `<div class="warnbox"><b>⚠ Alertes de sécurité (${t.warnings.length})</b><ul style="margin:0;padding-left:18px">${t.warnings.map((w) => '<li>' + esc(w) + '</li>').join('')}</ul></div>` : ''}
       ${t.worktree ? `<div class="reason">Worktree jetable : <span class="m">${esc(t.worktree.root)}</span> · base ${esc(t.worktree.head.slice(0, 10))}${t.worktree.dirtySource ? ' · ⚠ modifications non commitées absentes' : ''}</div>` : ''}
@@ -424,7 +530,7 @@
         ${fbt ? `<div class="cell"><span>Tours Freebuff</span><b>${fb.turns}<small>${t.runs > 1 ? ' · ' + t.runs + ' passes' : ''} · ${t.steps} étapes</small></b></div>
         <div class="cell"><span>Latence par tour</span><b>${lat ? fmtDur(Math.round(lat)) : '–'}</b><small>${fb.latenciesMs.length ? 'max ' + fmtDur(Math.max(...fb.latenciesMs)) : 'aucune mesure'}</small></div>
         <div class="cell"><span>Durée</span><b>${fmtDur(elapsed(t))}</b></div>
-        <div class="cell"><span>Session</span><b>${state.info && state.info.freebuff.remainingMs > 0 ? Math.round(state.info.freebuff.remainingMs / 60000) + ' min' : '–'}</b><small>${state.info ? state.info.freebuff.usedToday + (state.info.freebuff.perDay > 0 ? '/' + state.info.freebuff.perDay : '') + " ouverte(s) aujourd'hui" : ''}</small></div>
+        <div class="cell"><span>Profil #${esc(fb.workerId || '–')}</span><b>${worker?.remainingSeconds ? Math.ceil(worker.remainingSeconds / 60) + ' min' : '–'}</b><small>${state.info ? state.info.freebuff.usedToday + (state.info.freebuff.perDay > 0 ? '/' + state.info.freebuff.perDay : '') + " ouverte(s) aujourd'hui" : ''}</small></div>
         <div class="cell"><span>Modèle</span><b title="conversation ${esc(fb.chatId || '')}">${esc(fb.model || t.model)}</b><small>réflexion ${esc(fb.effort || t.reasoning || '?')} · freebuff ${esc(fb.version || '')} · ${t.mode === 'code' ? 'écriture' : 'lecture seule'}</small></div>` : `<div class="cell"><span>Étapes</span><b>${t.steps}<small> / ${t.maxSteps}${t.runs > 1 ? ' · ' + t.runs + ' passes' : ''}</small></b><div class="progress"><i style="width:${stepsPct}%"></i></div></div>
         <div class="cell"><span>Durée</span><b>${fmtDur(elapsed(t))}</b></div>
         <div class="cell"><span>Tokens</span><b>${fmtTok(tok)}</b><small>cache ${cachePct} % · sortie ${fmtTok(t.usage.completionTokens)}</small></div>
@@ -435,17 +541,21 @@
       <div class="tabs" role="tablist">${tabs.map(([k, l, n]) => `<button class="tab" role="tab" data-tab="${k}" aria-selected="${state.tab === k}">${l}${n !== '' ? `<span class="n">${n}</span>` : ''}</button>`).join('')}</div>
       ${body}
     </div>`;
+    el.querySelectorAll('details').forEach((node, i) => { if (expanded[i]) node.open = true; });
     if (state.tab === 'activity' && active && atBottom) scroller.scrollTop = scroller.scrollHeight; else scroller.scrollTop = prevTop;
   }
 
   async function refreshList() {
+    const version = ++listVersion;
     try {
       const r = await getJSON('/api/tasks');
+      if (version !== listVersion) return;
+      connection(true);
       state.tasks = r.tasks;
       renderStats();
       renderList();
       if (!state.selected && state.view !== 'news' && r.tasks.length) select(r.tasks[0].id);
-    } catch { /* serveur arrêté */ }
+    } catch { if (version === listVersion) connection(false); }
   }
 
   async function refreshDetail(force) {
@@ -454,11 +564,15 @@
     // Tâche inchangée depuis le dernier chargement : rien à faire.
     if (!force && state.detail && summary && state.detail.task.updatedAt === summary.updatedAt) return;
     try {
-      state.detail = await getJSON('/api/tasks/' + encodeURIComponent(state.selected));
+      const version = ++detailVersion;
+      const id = state.selected;
+      const data = await getJSON('/api/tasks/' + encodeURIComponent(id));
+      if (version !== detailVersion || id !== state.selected) return;
+      state.detail = data;
       if (state.tab === 'diff') await loadDiff();
       if (state.tab === 'screen' && state.info?.freebuff?.debugScreen) await loadScreen();
       renderDetail();
-    } catch { /* ignore */ }
+    } catch { connection(false); }
   }
 
   async function loadDiff() {
@@ -466,15 +580,20 @@
     if (!t) return;
     const key = t.id + ':' + t.updatedAt;
     if (state.diffFor === key) return;
+    const version = ++diffVersion;
     const r = await fetch('/api/tasks/' + encodeURIComponent(t.id) + '/diff', { cache: 'no-store' });
-    state.diff = await r.text();
+    const diff = await r.text();
+    if (version !== diffVersion || state.selected !== t.id) return;
+    state.diff = diff;
     state.diffFor = key;
   }
 
   async function loadScreen() {
     if (!state.selected || !state.info?.freebuff?.debugScreen) return;
+    const version = ++screenVersion;
     const r = await fetch('/api/tasks/' + encodeURIComponent(state.selected) + '/screen', { cache: 'no-store' });
-    state.screen = r.ok ? await r.text() : '';
+    const screen = r.ok ? await r.text() : '';
+    if (version === screenVersion) state.screen = screen;
   }
 
   function syncHash() {
@@ -485,7 +604,11 @@
   function select(id) {
     state.view = null;
     state.selected = id;
-    state.detail = null;
+    detailVersion++; diffVersion++; screenVersion++;
+    state.screen = '';
+    state.detail = state.diff = state.diffFor = null;
+    $('#detail').textContent = 'Chargement…';
+    $('#detail').scrollTop = 0;
     syncHash();
     renderList();
     refreshDetail(true);
@@ -496,7 +619,7 @@
     const [id, tab] = decodeURIComponent(location.hash.slice(1)).split('/');
     if (id === 'nouveautes') state.view = 'news';
     else if (id) state.selected = id;
-    if (['activity', 'screen', 'report', 'diff', 'brief'].includes(tab)) state.tab = tab;
+    if (['activity', 'screen', 'report', 'review', 'diff', 'brief'].includes(tab)) state.tab = tab;
   })();
 
   $('#list').addEventListener('click', (e) => { const b = e.target.closest('.item'); if (b) select(b.dataset.id); });
@@ -507,25 +630,92 @@
     renderList();
   });
   $('#q').addEventListener('input', (e) => { state.q = e.target.value.trim(); renderList(); });
+  let pending;
+  const dialog = $('#action');
+  const titles = { resume: 'Reprendre au dernier point', continue: 'Envoyer une consigne', acknowledge: 'Marquer comme lu', cancel: 'Arrêter la tâche', preview: 'Prévisualiser l’annulation' };
+  async function showAction(name) {
+    const t = state.detail.task;
+    const action = pending = { id: t.id, name, updatedAt: t.updatedAt, needsReview: name === 'continue' && t.reviewRequired };
+    $('#actionTitle').textContent = titles[name];
+    $('#actionError').textContent = '';
+    $('#instructions').hidden = name !== 'continue';
+    $('#instructions').value = '';
+    $('#reviewLabel').hidden = !action.needsReview;
+    $('#review').checked = false;
+    $('#confirm').hidden = name === 'preview';
+    $('#confirm').disabled = false;
+    $('#confirm').textContent = titles[name];
+    $('#actionText').textContent = t.title + '\n' + t.workspace + '\n' +
+      (name === 'preview' ? 'Calcul…' : name === 'cancel' ? 'Les fichiers déjà modifiés seront conservés.'
+       : name === 'acknowledge' ? 'La revue reste indépendante de cette action.'
+       : 'Worker ' + t.provider + ' · ' + (t.freebuff?.model || t.model) + '. Une session peut être consommée.' + (t.verify ? '\nVérification prévue · ' + t.verify : ''));
+    dialog.showModal();
+    if (name !== 'preview') return;
+    try {
+      const r = await fetch('/api/tasks/' + encodeURIComponent(t.id) + '/preview');
+      const p = await r.json();
+      if (!r.ok) throw new Error(p.error);
+      if (pending !== action) return;
+      $('#actionText').textContent = (p.removeWorktree ? 'Suppression du worktree ' + p.removeWorktree + '\n' : '') +
+        'À restaurer ou retirer · ' + (p.paths.join(', ') || 'aucun') + '\nPréservés · ' + (p.skipped.join(', ') || 'aucun') +
+        '\nHors journal · ' + (p.uncovered.join(', ') || 'aucun') + '\n\nAucun fichier modifié par cet aperçu.';
+    } catch (e) { if (pending === action) $('#actionError').textContent = e.message; }
+  }
+  $('#dismiss').onclick = () => dialog.close();
+  $('#confirm').onclick = async () => {
+    const a = pending;
+    const message = $('#instructions').value.trim();
+    const reviewed = $('#review').checked;
+    if (a.name === 'continue' && !message) { $('#actionError').textContent = 'Indique une consigne.'; return; }
+    if (a.needsReview && !reviewed) { $('#actionError').textContent = 'Confirme la revue pour poursuivre.'; return; }
+    $('#confirm').disabled = true;
+    try {
+      const r = await fetch('/api/tasks/' + encodeURIComponent(a.id) + '/' + a.name, {
+        method: 'POST', headers: { 'x-maestro': '1', 'content-type': 'application/json' },
+        body: JSON.stringify({ message, reviewed, updatedAt: a.updatedAt }),
+      });
+      const result = await r.json();
+      if (!r.ok) throw new Error(result.error || 'Action impossible');
+      if (pending === a) dialog.close();
+      await refreshList();
+      await refreshDetail(true);
+    } catch (e) {
+      if (pending === a) {
+        $('#actionError').textContent = 'Action non confirmée. ' + e.message;
+        $('#confirm').disabled = false;
+      }
+    }
+  };
+  $('#pool').addEventListener('click', (e) => {
+    const id = e.target.closest('[data-task]')?.dataset.task;
+    if (id && state.tasks.some((t) => t.id === id)) select(id);
+  });
   $('#detail').addEventListener('click', async (e) => {
     const tab = e.target.closest('.tab');
-    if (tab) { state.tab = tab.dataset.tab; syncHash(); if (state.tab === 'diff') { renderDetail(); await loadDiff(); } if (state.tab === 'screen') await loadScreen(); renderDetail(); return; }
-    if (e.target.id === 'cancel') {
-      e.target.disabled = true;
-      await fetch('/api/tasks/' + encodeURIComponent(state.selected) + '/cancel', { method: 'POST', headers: { 'x-maestro': '1' } });
-      refreshDetail(true);
+    if (tab) {
+      state.tab = tab.dataset.tab;
+      syncHash();
+      renderDetail();
+      try {
+        if (state.tab === 'diff') await loadDiff();
+        if (state.tab === 'screen') await loadScreen();
+        renderDetail();
+      } catch { connection(false); }
+      return;
     }
+    const action = e.target.id === 'cancel' ? 'cancel' : e.target.dataset.action;
+    if (action) showAction(action);
   });
 
   loadInfo();
   refreshList().then(() => { if (state.selected) refreshDetail(true); });
   setInterval(refreshList, 2000);
-  setInterval(loadInfo, 15000);
+  setInterval(loadInfo, 5000);
   loadClaude();
   setInterval(loadClaude, 30000);
   if (state.view === 'news') openNews(); else loadNews();
   // Écran Freebuff en direct (1 s) pendant une tâche active.
-  setInterval(async () => { const s = state.tasks.find((t) => t.id === state.selected); if (state.tab === 'screen' && s && ACTIVE.has(s.status)) { await loadScreen(); renderDetail(); } }, 1000);
+  setInterval(async () => { const s = state.tasks.find((t) => t.id === state.selected); if (state.tab === 'screen' && s && ACTIVE.has(s.status)) { try { await loadScreen(); renderDetail(); } catch { connection(false); } } }, 1000);
   setInterval(() => { const s = state.tasks.find((t) => t.id === state.selected); if (s && ACTIVE.has(s.status)) refreshDetail(true); else refreshDetail(false); }, 1500);
 })();
 </script>

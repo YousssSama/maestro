@@ -33,6 +33,7 @@ export function capabilities(cfg: MaestroConfig, manager?: TaskManager) {
     features: {
       background: true, continuation: true, resume: 'checkpoint-or-local-review', diff: true, revert: 'journal', revertPreview: true, gitWorktree: true,
       changeAudit: 'sha256-bounded', reviewTestChanges: true, verify: 'optional-code-only', writersPerWorkspace: 1, osSandbox: false,
+      dashboard: { resume: true, acknowledge: true, preview: true },
       batch: { maxTasks: 64, dependencies: true, verificationPerTask: true },
       nestedDelegation: false, tokenStreaming: false,
     },
