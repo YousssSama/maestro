@@ -497,7 +497,7 @@ export class TaskManager extends EventEmitter {
       } else {
         slot = await this.acquireSlot(abort.signal);
       }
-      // Freebuff peut écrire même en lecture seule : on verrouille toujours son dossier.
+      // Le verrou stabilise aussi la source pendant la copie de lecture seule.
       if (task.mode === 'code' || job.kind === 'freebuff') releaseWs = await this.acquireWorkspace(task.workspace, id, abort.signal);
       task = this.store.get(id)!;
       task.verify = this.checkVerification(task.mode, task.verify);

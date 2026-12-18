@@ -6,6 +6,7 @@ import { Journal } from '../journal.js';
 import { defaultPerimeter, outsideToolWrites, scanOutside } from '../perimeter.js';
 import { isSensitiveWorkspacePath, sentinelChanges, sentinelSnapshot } from '../sentinel.js';
 import { checkCommand } from '../policy.js';
+import { withReadonlyCopy } from '../readonly.js';
 import { redactSecrets } from '../redact.js';
 import { clipOutput, detectShell } from '../shell.js';
 import { TurnSnapshot } from '../snapshot.js';
@@ -111,16 +112,24 @@ const STATUS_MAP: Record<Exclude<TurnResult['status'], 'completed'>, { status: T
  * d'instantanés, vérification et relances (au plus autoFixAttempts), puis bilan et sécurité.
  */
 export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
+  const ws = Workspace.open(d.task.workspace);
+  if (d.task.mode === 'readonly') {
+    return withReadonlyCopy(ws, d.task.id, d.signal, (copy, dir) => runPass(d, copy, dir));
+  }
+  return runPass(d, ws, d.store.dir(d.task.id));
+}
+
+async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): Promise<void> {
   const { cfg, task, signal } = d;
   const fb = cfg.freebuff;
   const st = (task.freebuff ??= emptyFreebuffState());
-  const ws = Workspace.open(task.workspace);
-  const journal = new Journal(d.store.dir(task.id), ws);
+  const readonly = task.mode === 'readonly';
+  const journal = new Journal(journalDir, ws);
   const snapshot = new TurnSnapshot(ws, journal);
   const shell = detectShell(cfg.shell);
   const ledger = ledgerFor(cfg);
   const warnings = new Set(task.warnings ?? []);
-  const gitBefore = gitSnapshot(ws.root);
+  const gitBefore = readonly ? null : gitSnapshot(ws.root);
   let session: FreebuffSession | null = null;
   let model: ModelOverride | null = null;
   let final: { status: Task['status']; reason?: string } | null = null;
@@ -275,8 +284,13 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
         for (const p of outside.slice(0, 20)) warn(`Fichier modifié hors du dossier pendant le tour (à vérifier) : ${p}`);
         if (outside.length > 20) warn(`… et ${outside.length - 20} autres fichiers modifiés hors du dossier pendant le tour.`);
       }
-      if (delta.uncaptured.length) task.otherChanges = [...new Set([...task.otherChanges, ...delta.uncaptured])].sort().slice(0, 100);
-      task.files = journal.changes();
+      if (readonly && (delta.changed.length || (digest && writtenPaths(digest.tools).length))) {
+        needsReview = true;
+        warn('Écriture détectée malgré le mode lecture seule. La copie temporaire sera supprimée.');
+        if (result.status === 'completed') final = { status: 'failed', reason: 'Écriture dans la copie de lecture seule.' };
+      }
+      if (!readonly && delta.uncaptured.length) task.otherChanges = [...new Set([...task.otherChanges, ...delta.uncaptured])].sort().slice(0, 100);
+      task.files = readonly ? [] : journal.changes();
       if (task.files.some((f) => f.secret)) {
         needsReview = true;
         warn('Fichier sensible modifié. Contenu masqué, original non enregistré sur disque.');
@@ -306,7 +320,7 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
         final = { status: 'blocked', reason: 'Vérification et corrections suspendues. Examine les alertes avant de reprendre.' };
         break;
       }
-      if (!task.verify || task.mode === 'readonly') break;
+      if (!task.verify || readonly) break;
 
       attempt++;
       task.status = 'verifying';
@@ -340,12 +354,20 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
 
   // Bilan de la passe
   journal.settle();
-  task.files = journal.changes();
-  const delta = gitDelta(gitBefore, gitSnapshot(ws.root), ws, journal);
-  task.otherChanges = [...new Set([...task.otherChanges, ...delta])].sort().slice(0, 100);
-  if (task.mode === 'readonly' && task.files.length) warn(`Freebuff a modifié ${task.files.length} fichier(s) malgré le mode lecture seule (annulable par task_revert).`);
+  const changes = journal.changes();
+  if (readonly) {
+    if (changes.length) {
+      task.reviewRequired = true;
+      warn('Écriture détectée malgré le mode lecture seule. La copie temporaire sera supprimée.');
+      final ??= { status: 'failed', reason: 'Écriture dans la copie de lecture seule.' };
+    }
+  } else {
+    task.files = changes;
+    const delta = gitDelta(gitBefore, gitSnapshot(ws.root), ws, journal);
+    task.otherChanges = [...new Set([...task.otherChanges, ...delta])].sort().slice(0, 100);
+  }
   task.warnings = [...warnings];
-  if (task.worktree) {
+  if (task.worktree && !readonly) {
     try {
       fs.writeFileSync(path.join(d.store.dir(task.id), 'changes.patch'), journal.diff());
     } catch {

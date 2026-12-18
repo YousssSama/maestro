@@ -11,6 +11,7 @@ import { classifyScreen, inputIsEmpty, parseModelMenu, statusEffort } from '../s
 import { commands, digestTurn, type FbMessage, userCount, writtenPaths } from '../src/freebuff/transcript.js';
 import { type FbEvent, LogTail, parseLogLine, TurnTracker } from '../src/freebuff/turn.js';
 import { Journal } from '../src/journal.js';
+import { withReadonlyCopy } from '../src/readonly.js';
 import { defaultPerimeter, outsideToolWrites, scanOutside } from '../src/perimeter.js';
 import { screenWriter } from '../src/freebuff/worker.js';
 import { redactField, redactSecrets } from '../src/redact.js';
@@ -437,6 +438,21 @@ describe('sécurité', () => {
     journal.settle();
     journal.revert();
     expect(fs.readFileSync(path.join(w.root, existing!), 'utf8')).toBe('old');
+  });
+
+  it('la copie filtre Git, secrets et exclusions, et disparaît même sur erreur', async () => {
+    const w = Workspace.open(tmpDir('ws'));
+    for (const name of ['keep.txt', '.env', '.git', 'skip.txt']) fs.writeFileSync(path.join(w.root, name), 'original');
+    fs.writeFileSync(path.join(w.root, '.gitignore'), 'skip.txt');
+    let copyRoot = '';
+    await expect(withReadonlyCopy(w, 'task', new AbortController().signal, async (copy) => {
+      copyRoot = copy.root;
+      expect(fs.readdirSync(copy.root).sort()).toEqual(['.gitignore', 'keep.txt']);
+      fs.writeFileSync(path.join(copy.root, 'keep.txt'), 'nouveau');
+      throw new Error('test-cleanup');
+    })).rejects.toThrow('test-cleanup');
+    expect(fs.existsSync(copyRoot)).toBe(false);
+    expect(fs.readFileSync(path.join(w.root, 'keep.txt'), 'utf8')).toBe('original');
   });
 
   it('instantané par tour : créations, modifications, suppressions, secret masqué', () => {

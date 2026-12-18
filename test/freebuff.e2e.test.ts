@@ -286,10 +286,14 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(t.freebuff?.turns).toBe(1);
   });
 
-  it('lecture seule non respectée : alerte et revert possible', async () => {
+  it('lecture seule non respectée : original préservé avant même le revert', async () => {
     fs.writeFileSync(path.join(ws, 'keep.txt'), 'original');
     const t = await run({ task: '@write keep.txt changed', workspace: ws, mode: 'readonly' });
     expect(t.warnings?.some((w) => w.includes('malgré le mode lecture seule'))).toBe(true);
+    expect(t.status).toBe('failed');
+    expect(t.files).toEqual([]);
+    expect(manager.diff(t.id)).toBe('');
+    expect(fs.readFileSync(path.join(ws, 'keep.txt'), 'utf8')).toBe('original');
     manager.revert(t.id);
     expect(fs.readFileSync(path.join(ws, 'keep.txt'), 'utf8')).toBe('original');
   });

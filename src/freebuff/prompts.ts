@@ -13,7 +13,7 @@ function clean(text: string): string {
 
 export function freebuffBrief(o: { task: string; mode: TaskMode; verify?: string; contextFiles: string[]; workspace: string }): string {
   const rules = [
-    `- Work only inside this folder: ${o.workspace}. Do not create, modify or delete anything outside it.`,
+    `- Work only inside this folder: ${o.mode === 'readonly' ? 'the current temporary copy' : o.workspace}. Do not create, modify or delete anything outside it.`,
     '- Do not run git commit, push, reset, rebase, or any publish/deploy command.',
     '- Do not open, print or modify .env files, private keys or credentials.',
   ];
