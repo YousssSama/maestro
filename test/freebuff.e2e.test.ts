@@ -173,6 +173,19 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(fs.existsSync(path.join(fbHome, 'forbidden-enter.txt'))).toBe(false);
   });
 
+  it('annule même si Échap est ignoré et conserve le diff partiel', async () => {
+    const t = manager.start({ task: '@write partial.txt before\n@child\n@hang-hard', workspace: ws });
+    const child = path.join(fbHome, 'child.pid');
+    for (let i = 0; !fs.existsSync(child) && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
+    expect(fs.existsSync(child)).toBe(true);
+    manager.cancel(t.id);
+    const done = await manager.wait(t.id, 15_000);
+    expect(done.status).toBe('cancelled');
+    expect(processAlive(Number(fs.readFileSync(child, 'utf8')))).toBe(false);
+    expect(manager.diff(t.id)).toContain('+before');
+    expect(workers(cfg)[0]?.available).toBe(true);
+  }, 30_000);
+
   it('délai par tour : interruption, arbre de processus tué, aucun orphelin', async () => {
     const t = await run({ task: '@child\n@hang-hard', workspace: ws, turnTimeoutSec: 5 });
     expect(t.status).toBe('failed');

@@ -58,7 +58,7 @@ export function descendants(pid: number): number[] {
       const r = spawnSync(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }'],
-        { encoding: 'utf8', windowsHide: true, timeout: 20_000 },
+        { encoding: 'utf8', windowsHide: true, timeout: 5000 },
       );
       rows = r.stdout
         .split(/\r?\n/)
@@ -257,6 +257,8 @@ export class FreebuffSession {
     this.publishScreen();
   }
 
+  private interruptedTree?: number[];
+
   private checkInput(composing = false): void {
     if (this.o.signal?.aborted) throw new Error('cancelled');
     if (this.pty.exit) throw new FreebuffBlocked('exited', `Freebuff s'est arrêté (code ${this.pty.exit.exitCode}).`);
@@ -303,6 +305,11 @@ export class FreebuffSession {
         this.pty.write('\r');
         resent = true;
       }
+      if (o.signal.aborted) {
+        await this.interrupt(tracker, tail, o.onEvent);
+        status = 'cancelled';
+        break;
+      }
       const out = tracker.outcome(now);
       if (out) {
         status = out.status;
@@ -313,11 +320,6 @@ export class FreebuffSession {
       if (exited) {
         status = 'exited';
         detail = `Freebuff s'est arrêté pendant le tour (code ${exited.exitCode})`;
-        break;
-      }
-      if (o.signal.aborted) {
-        await this.interrupt(tracker, tail, o.onEvent);
-        status = 'cancelled';
         break;
       }
       if (now >= o.deadline) {
@@ -341,17 +343,20 @@ export class FreebuffSession {
         digest = digestTurn(msgs, want);
         if (digest && (digest.complete || status !== 'completed')) break;
       }
+      if (o.signal.aborted || this.interruptedTree) break;
       await sleep(250);
     }
+    if (o.signal.aborted) status = 'cancelled';
     this.publishScreen();
     return { status, detail, latencyMs: Date.now() - submittedAt, steps: tracker.steps, digest };
   }
 
   /** Échap (le bouton « ■ Esc » de Freebuff) puis attente de l'arrêt du tour. */
   private async interrupt(tracker: TurnTracker, tail: LogTail, onEvent?: (e: FbEvent) => void): Promise<void> {
-    for (let attempt = 0; attempt < 2 && !this.pty.exit; attempt++) {
+    this.interruptedTree = descendants(this.pty.pid);
+    if (!this.pty.exit && !BLOCKING_STATES.has(this.info().state)) {
       this.pty.write('\x1b');
-      const end = Date.now() + 4000;
+      const end = Date.now() + 1250;
       while (Date.now() < end && !this.pty.exit) {
         for (const e of tail.read()) if (tracker.push(e)) onEvent?.(e);
         if (tracker.outcome(Date.now() + 10_000)) return;
@@ -391,10 +396,10 @@ export class FreebuffSession {
     this.closed = true;
     if (this.pump) clearInterval(this.pump);
     this.publishScreen();
-    const tree = this.pty.exit ? [] : descendants(this.pty.pid);
+    const tree = new Set([...(this.interruptedTree ?? []), ...(this.pty.exit ? [] : descendants(this.pty.pid))]);
     // Sur un écran qui attend une décision humaine, aucune touche : Entrée y vaudrait acceptation.
     const acceptsInput = () => !this.pty.exit && !BLOCKING_STATES.has(classifyScreen(this.pty.screen()).state);
-    if (acceptsInput()) {
+    if (!this.interruptedTree && !this.o.signal?.aborted && acceptsInput()) {
       this.pty.write('\x1b');
       await sleep(300);
       if (acceptsInput() && inputIsEmpty(this.pty.screen())) {

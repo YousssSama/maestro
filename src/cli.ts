@@ -180,6 +180,8 @@ async function follow(manager: TaskManager, store: TaskStore, id: string): Promi
   flush();
   process.off('SIGINT', onSigint);
   process.stdout.write(`\n${formatReport(final)}\n`);
+  if (final.status === 'cancelled') return 3;
+  if (final.status === 'blocked' || final.status === 'interrupted' || final.reviewRequired) return 2;
   return final.status === 'done' ? 0 : 1;
 }
 
@@ -490,7 +492,7 @@ async function main(): Promise<number> {
       const t = manager.cancel(id);
       const final = await manager.wait(t.id, 15_000);
       process.stdout.write(`${final.id} : ${final.status}\n`);
-      return 0;
+      return ACTIVE_STATUSES.has(final.status) ? 1 : 0;
     }
     case 'continue': {
       const message = p.positional.join(' ').trim();
@@ -527,6 +529,6 @@ main().then(
   },
   (err: unknown) => {
     process.stderr.write(`${err instanceof TaskInputError ? '' : 'Erreur : '}${(err as Error).message}\n`);
-    exitGently(1);
+    exitGently(err instanceof TaskInputError ? err.exitCode : 1);
   },
 );

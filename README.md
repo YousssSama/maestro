@@ -430,6 +430,10 @@ Le parcours exclut les liens, Git, les fichiers ignorés et les noms sensibles r
 une alerte et empêche le succès de la tâche. Le worker API reçoit uniquement des outils de lecture.
 Maestro refuse `verify` en lecture seule, y compris à la reprise.
 
+**Arrêt en cours de tour.** Maestro relève les processus enfants avant Échap, limite l’attente,
+puis tente d’arrêter l’arbre et les enfants encore visibles. Un processus qui s’est détaché
+avant le relevé peut échapper à cet arrêt. Le diff partiel est conservé.
+
 **Annulation et reprise.** `task_revert` préserve les fichiers retouchés après la tâche, même en cas
 d’annulations successives. La reprise s’arrête si les fichiers suivis ont changé. Une nouvelle tâche
 peut repartir de leur état actuel. Un worktree avec des retouches détectées ou des fichiers inconnus
