@@ -4,6 +4,7 @@ import type { MaestroConfig } from '../config.js';
 import { gitDelta, gitSnapshot } from '../gitdelta.js';
 import { Journal } from '../journal.js';
 import { defaultPerimeter, outsideToolWrites, scanOutside } from '../perimeter.js';
+import { isSensitiveWorkspacePath, sentinelChanges, sentinelSnapshot } from '../sentinel.js';
 import { checkCommand } from '../policy.js';
 import { redactSecrets } from '../redact.js';
 import { clipOutput, detectShell } from '../shell.js';
@@ -45,9 +46,11 @@ export function emptyFreebuffState(): FreebuffTaskState {
 }
 
 /** Écran retransmis au tableau de bord (fichier de la tâche, réécrit à chaque changement). */
-function screenWriter(dir: string): (text: string) => void {
+/** Copie de l'écran pour le tableau de bord, secrets masqués (Freebuff peut afficher un .env ou une clé). */
+export function screenWriter(dir: string): (text: string) => void {
   const file = path.join(dir, 'screen.txt');
-  return (text) => {
+  return (raw) => {
+    const text = redactSecrets(raw);
     const tmp = `${file}.tmp`;
     try {
       fs.writeFileSync(tmp, text);
@@ -189,6 +192,7 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
       const windowEnd = Date.parse(window.end);
       const deadline = Math.min(turnDeadline, windowEnd);
 
+      const sentinel = sentinelSnapshot(ws.root);
       const tracked = snapshot.beforeTurn();
       if (snapshot.truncated) warn(`Dossier très volumineux : seuls ${tracked} fichiers sont suivis pour le diff/revert.`);
       const turnStart = Date.now();
@@ -219,6 +223,12 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
 
       // Bilan du tour
       const delta = snapshot.afterTurn();
+      for (const c of sentinelChanges(sentinel, sentinelSnapshot(ws.root))) {
+        warn(`Configuration exécutable ${c.kind} pendant le tour : ${c.path} (peut lancer du code au prochain démarrage d'un outil — à vérifier)`);
+      }
+      for (const rel of delta.changed.filter(isSensitiveWorkspacePath)) {
+        warn(`Configuration d'agent ou d'automatisation modifiée dans le dossier : ${rel} (hooks, serveurs MCP, CI — relis-la avant de lancer un outil)`);
+      }
       st.turns = turnNo;
       st.latenciesMs.push(result.latencyMs);
       const digest = result.digest;

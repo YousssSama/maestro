@@ -68,6 +68,9 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     const screen = await fetch(url + '/api/tasks/' + t.id + '/screen');
     expect(screen.headers.get('content-type')).toMatch(/^text\/plain/);
     expect(await screen.text()).toMatch(/Fake Flash|coding task/);
+    // Défense en profondeur : même un screen.txt écrit sans masquage sort masqué.
+    fs.writeFileSync(path.join(home, 'tasks', t.id, 'screen.txt'), 'TOKEN=sk-or-v1-abcdefghijklmnopqrstuvwxyz0123');
+    expect(await (await fetch(url + '/api/tasks/' + t.id + '/screen')).text()).not.toMatch(/abcdefghijklmnop/);
   }, 60_000);
 
   it('tour complet : fichiers, vérification, réponse, diff puis revert', async () => {
@@ -241,6 +244,14 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(t.status).toBe('done');
     expect(t.freebuff?.effort).toBe('Balanced');
     expect(t.warnings?.some((w) => /affiche « Balanced » au lieu de « High »/.test(w))).toBe(true);
+  }, 60_000);
+
+  it("configuration d'agent écrite dans le dossier : alerte (hooks, MCP, hooks git)", async () => {
+    execFileSync('git', ['init', '-q'], { cwd: ws });
+    const t = await run({ task: '@write .mcp.json {"mcpServers":{}}\n@write .git/hooks/pre-commit evil', workspace: ws });
+    expect(t.status).toBe('done');
+    expect(t.warnings?.some((w) => /Configuration d'agent .* : \.mcp\.json/.test(w))).toBe(true);
+    expect(t.warnings?.some((w) => /Configuration exécutable (créé|modifié) .*hooks/.test(w))).toBe(true);
   }, 60_000);
 
   it('version non validée : refus, sauf autorisation explicite', () => {

@@ -205,7 +205,7 @@ Paramètres utiles de `delegate` : `provider` (`freebuff` · `deepseek` · `open
 | Coût | 0 $ | quelques centièmes de centime par tâche |
 | Prérequis | `npm i -g freebuff` + `freebuff login` (par toi) | clé API |
 | Parallélisme | **une tâche à la fois** sur la machine (file globale) | plusieurs ; `code` sérialisées par dossier |
-| Latence | **8 à 12 s** mesurés sur des tâches simples, jusqu'à 60 s annoncés pour des tâches lourdes, par tour + ~2 s de démarrage | quelques secondes par étape |
+| Latence | **7 à 13 s** mesurés sur des tâches simples (niveaux Balanced et Max), jusqu'à 60 s annoncés pour des tâches lourdes, par tour + ~2 s de démarrage | quelques secondes par étape |
 | Quota | sessions d'**1 h** ; nombre par jour **fixé par Freebuff** (compte, forfait, modèle) ; coupure à la frontière (`interrupted`) | limites du fournisseur |
 | Niveau de réflexion | `reasoning` : instant · balanced · high · max · ultra · auto (défaut : le plus poussé du modèle) | `MAESTRO_REASONING_EFFORT` |
 | Modèles | ceux de Freebuff (`maestro freebuff models`) ; non premium : `deepseek/deepseek-v4-flash`, `z-ai/glm-5.3-flash` | tout modèle avec appels d'outils |
@@ -341,10 +341,17 @@ commandes *avant* qu'elles aient lieu. Il compense ainsi :
   ignorés (`node_modules`…) sont listés comme non annulables ;
 - **écritures hors du dossier** : chemins des outils d'écriture de Freebuff (certain) et balayage borné
   des dates de modification autour du dossier et dans ton dossier personnel (indice, à vérifier) ;
+- **configurations exécutables** surveillées à chaque tour (empreinte avant, comparaison après), même
+  dans les dossiers ignorés par le balayage : `~/.claude/settings.json` (hooks), serveurs MCP de
+  `~/.claude.json`, agents, commandes et skills de Claude Code, configs Codex, Gemini et Cursor, profils
+  bash/zsh/PowerShell, `.gitconfig`, `.ssh`, dossier Démarrage de Windows, `.git/config` et
+  `.git/hooks` du dossier ; dans le dossier, `.mcp.json`, `.claude/`, `.github/workflows/`… sont
+  signalés en plus du diff (une alerte n'est pas une preuve : Claude Code écrit aussi dans certains de
+  ces fichiers) ;
 - **commandes** lancées par Freebuff confrontées à la politique de maestro (`git push`, `rm -rf` hors
   projet, `curl | sh`…) et signalées ;
 - **secrets** : contenu des `.env` et clés jamais affiché dans les diffs ni les rapports, secrets connus
-  (clés `sk-…`, jetons GitHub, AWS…) masqués dans toutes les réponses ; les clés d'API des autres outils
+  (clés `sk-…`, jetons GitHub, AWS…) masqués dans toutes les réponses et dans l'écran retransmis ; les clés d'API des autres outils
   sont retirées de l'environnement de Freebuff ;
 - **`worktree: true`** : tâche isolée dans un worktree git jetable ;
 - le brief transmis à Freebuff rappelle les règles (rester dans le dossier, pas de commit/push, ne pas
@@ -422,7 +429,7 @@ pour une tâche avec `provider: "freebuff"`.
 | `src/freebuff/reasoning.ts` | niveaux de réflexion : libellés, choix selon le modèle, vérification à l'écran |
 | `src/freebuff/ledger.ts` · `lock.ts` | sessions d'une heure (plafond local optionnel) · un seul pseudo-terminal à la fois |
 | `src/freebuff/worker.ts` | une passe de tâche Freebuff : tours, vérification, alertes, bilan |
-| `src/snapshot.ts` · `src/perimeter.ts` · `src/worktree.ts` · `src/redact.ts` | instantanés · hors périmètre · worktree · masquage des secrets |
+| `src/snapshot.ts` · `src/perimeter.ts` · `src/sentinel.ts` · `src/worktree.ts` · `src/redact.ts` | instantanés · hors périmètre · configurations exécutables · worktree · masquage des secrets |
 | `src/mcp.ts` · `src/tasks.ts` | serveur MCP · cycle de vie des tâches, verrous, vérification |
 | `src/agent.ts` · `src/tools.ts` · `src/provider.ts` | worker API : boucle, outils, client compatible OpenAI |
 | `src/journal.ts` · `src/workspace.ts` · `src/policy.ts` · `src/shell.ts` | diff/revert, confinement, politique, exécution |
@@ -433,7 +440,7 @@ pour une tâche avec `provider: "freebuff"`.
 
 ```powershell
 npm run dev        # compilation en continu
-npm test           # compilation + 87 tests (le test réel est ignoré sans MAESTRO_E2E_FREEBUFF=1)
+npm test           # compilation + 90 tests (le test réel est ignoré sans MAESTRO_E2E_FREEBUFF=1)
 ```
 
 - `test/freebuff.unit.test.ts` : analyse du journal, détection de fin de tour, interruption, absence de

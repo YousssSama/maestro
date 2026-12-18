@@ -10,6 +10,7 @@ import { resolveFreebuff } from './freebuff/resolve.js';
 import { ledgerFor } from './freebuff/worker.js';
 import { ACTIVE_STATUSES, type TaskStore } from './store.js';
 import type { TaskManager } from './tasks.js';
+import { redactSecrets } from './redact.js';
 import { VERSION } from './version.js';
 
 const PAGE_URL = new URL('../assets/dashboard.html', import.meta.url);
@@ -129,7 +130,7 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
           } catch {
             screen = '';
           }
-          return send(res, 200, screen, 'text/plain; charset=utf-8');
+          return send(res, 200, redactSecrets(screen), 'text/plain; charset=utf-8');
         }
         if (req.method === 'GET' && parts[3] === 'diff') {
           let diff = '';
