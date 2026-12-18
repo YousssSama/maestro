@@ -155,6 +155,7 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
           return send(res, 200, {
             task: { ...publicTask, freebuff: freebuff ? { ...publicWorker, phase: submission?.phase } : undefined },
             events: activity.events, activityCursor: activity.cursor, incomplete: activity.incomplete || activity.partial,
+            controls: o.store.pendingControls(id).map(({ kind, actor, at, text }) => ({ kind, actor, at, text })),
           });
         }
         if (req.method === 'GET' && parts[3] === 'events') {
@@ -183,7 +184,7 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
           if (!o.manager) return send(res, 503, { error: 'Gestionnaire indisponible.' });
           return send(res, 200, o.manager.previewRevert(id));
         }
-        if (req.method === 'POST' && parts.length === 4 && ['resume', 'continue', 'acknowledge'].includes(parts[3]!)) {
+        if (req.method === 'POST' && parts.length === 4 && ['resume', 'continue', 'acknowledge', 'pause', 'steer', 'revert'].includes(parts[3]!)) {
           if (req.headers['x-maestro'] !== '1') return send(res, 403, { error: 'en-tête x-maestro requis' });
           if (!o.manager) return send(res, 503, { error: 'Gestionnaire indisponible.' });
           const chunks: Buffer[] = [];
@@ -196,6 +197,14 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
           try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
           catch { return send(res, 400, { error: 'Message JSON invalide.' }); }
           const current = o.store.get(id);
+          const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+          // Pilotage d'une tâche active : la date de mise à jour change sans cesse, seul le statut est contrôlé.
+          if (parts[3] === 'pause' || parts[3] === 'steer') {
+            if (!current || !ACTIVE_STATUSES.has(current.status)) return send(res, 409, { error: 'La tâche n’est plus en cours. Actualise le détail.' });
+            if (parts[3] === 'steer' && !text(body?.message)) return send(res, 400, { error: 'Ajoute une consigne.' });
+            const t = parts[3] === 'pause' ? o.manager.pause(id, 'dashboard') : o.manager.steer(id, body.message, 'dashboard');
+            return send(res, 202, { id, status: t.status });
+          }
           if (!current || body?.updatedAt !== current.updatedAt || ACTIVE_STATUSES.has(current.status)) {
             return send(res, 409, { error: 'La tâche a changé. Actualise le détail.' });
           }
@@ -203,11 +212,16 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
             o.store.appendEvent(id, { type: 'acknowledged', actor: 'dashboard', run: current.runs, message: 'Incident lu. La revue reste indépendante.' });
             return send(res, 200, { ok: true });
           }
-          if (parts[3] === 'continue' && (typeof body.message !== 'string' || !body.message.trim())) {
+          if (parts[3] === 'revert') {
+            // Jamais forcée depuis le tableau : les retouches extérieures sont préservées.
+            const r = o.manager.revert(id, false, false, 'dashboard');
+            return send(res, 200, { reverted: r.reverted, skipped: r.skipped, uncovered: r.task.otherChanges });
+          }
+          if (parts[3] === 'continue' && !text(body.message)) {
             return send(res, 400, { error: 'Ajoute une consigne de reprise.' });
           }
           const result = parts[3] === 'resume' ? o.manager.resume(id, 'dashboard')
-            : o.manager.continue(id, body.message, { origin: 'dashboard', reviewed: body.reviewed === true });
+            : o.manager.continue(id, body.message, { origin: 'dashboard', reviewed: body.reviewed === true, reasoning: text(body.reasoning), model: text(body.model) });
           return send(res, 202, { id, status: result.status, reason: result.reason });
         }
         if (req.method === 'POST' && parts[3] === 'cancel') {

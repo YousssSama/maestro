@@ -72,7 +72,9 @@ Tâches (sans passer par Claude)
   events <id> [--after curseur] [--limit N]   Lire le journal en JSON
   show <id>                   Rapport d'une tâche (id complet ou derniers caractères)
   diff <id> [chemin]          Diff des modifications d'une tâche
-  continue <id> "<message>"   Relance le worker avec des consignes [--reasoning <niveau>] [--reviewed]
+  continue <id> "<message>"   Relance le worker avec des consignes [--reasoning <niveau>] [--model <id>] [--reviewed]
+                              Tâche en cours : consigne transmise au prochain tour, sans relance
+  pause <id>                  Met une tâche en pause avant le prochain envoi au worker
   revert <id> [--dry-run] [--force]       Annule les modifications d'une tâche
   cancel <id>                 Annule une tâche en cours
 
@@ -156,8 +158,17 @@ function printEvent(e: StoredEvent): void {
       process.stdout.write(`  ${yellow('⚠')} ${e.message}\n`);
       break;
     case 'turn_start':
-      process.stdout.write(`  ${blue('⇢')} tour ${e.turn} (${e.kind === 'fix' ? 'correction' : e.kind === 'followup' ? 'suivi' : 'brief'}) en préparation${e.session ? dim(` · ${String(e.session)}`) : ''}\n`);
+      process.stdout.write(`  ${blue('⇢')} tour ${e.turn} (${e.kind === 'fix' ? 'correction' : e.kind === 'followup' ? 'suivi' : e.kind === 'steer' ? 'consigne reçue pendant le travail' : 'brief'}) en préparation${e.session ? dim(` · ${String(e.session)}`) : ''}\n`);
       break;
+    case 'control': {
+      const text = e.action === 'pause' ? 'pause demandée (avant le prochain envoi au worker)'
+        : e.action === 'message' ? 'consigne en attente du prochain tour'
+        : e.action === 'delivered' ? 'consigne ajoutée au prochain message du worker'
+        : e.request === 'pause' ? 'pause sans effet : la tâche s’est arrêtée avant'
+        : 'consigne non transmise : la tâche s’est arrêtée avant (relance avec maestro continue)';
+      process.stdout.write(`  ${e.action === 'dropped' ? yellow('⚠') : blue('✉')} ${text}\n`);
+      break;
+    }
     case 'turn_end':
       process.stdout.write(`  ${e.status === 'completed' ? green('⇠') : red('⇠')} tour ${e.turn} : ${e.status} en ${Math.round(Number(e.latencyMs) / 100) / 10}s · ${e.steps} étape(s) · ${e.files} fichier(s)\n`);
       break;
@@ -199,7 +210,7 @@ async function follow(manager: TaskManager, store: TaskStore, id: string): Promi
   process.off('SIGINT', onSigint);
   process.stdout.write(`\n${formatReport(final)}\n`);
   if (final.status === 'cancelled') return 3;
-  if (final.status === 'blocked' || final.status === 'interrupted' || final.reviewRequired) return 2;
+  if (final.status === 'blocked' || final.status === 'interrupted' || final.status === 'paused' || final.reviewRequired) return 2;
   return final.status === 'done' ? 0 : 1;
 }
 
@@ -529,9 +540,19 @@ async function main(): Promise<number> {
     }
     case 'continue': {
       const message = p.positional.join(' ').trim();
-      const t = manager.continue(id, message, { reviewed: p.flags.reviewed === true, verify: flagStr(p, 'verify'), reasoning: flagStr(p, 'reasoning') });
+      const before = manager.get(id);
+      const t = manager.continue(id, message, { reviewed: p.flags.reviewed === true, verify: flagStr(p, 'verify'), reasoning: flagStr(p, 'reasoning'), model: flagStr(p, 'model') });
+      if (before && t.runs === before.runs && ACTIVE_STATUSES.has(t.status)) {
+        process.stdout.write(`Consigne en attente : elle sera ajoutée au prochain message du worker de ${t.id}.\n`);
+        return 0;
+      }
       process.stdout.write(`${bold(`Relance de ${t.id}`)} (passe ${t.runs})\n`);
       return follow(manager, store, t.id);
+    }
+    case 'pause': {
+      const t = manager.pause(id);
+      process.stdout.write(`${t.id} : pause demandée. Le worker termine son tour en cours, rien ne lui est envoyé ensuite.\nReprise : maestro resume ${t.id} · consigne : maestro continue ${t.id} "<message>"\n`);
+      return 0;
     }
     default:
       process.stderr.write(`Commande inconnue : ${cmd}\n\n${HELP}\n`);

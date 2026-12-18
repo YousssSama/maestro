@@ -10,6 +10,7 @@ const STATUS_LABEL: Record<Task['status'], string> = {
   blocked: 'BLOQUÉE',
   cancelled: 'ANNULÉE',
   interrupted: 'INTERROMPUE',
+  paused: 'EN PAUSE',
 };
 
 export function statusLabel(s: Task['status']): string {
@@ -124,6 +125,8 @@ export function formatReport(t: Task, opts: { hint?: boolean; session?: string; 
 
   if (opts.hint !== false) {
     const next: string[] = [];
+    // Une pause vient d'une personne (tableau de bord ou CLI) : l'orchestrateur ne la lève pas de lui-même.
+    if (t.status === 'paused') next.push('pause demandée par l’utilisateur : task_resume ou task_continue seulement avec son accord');
     if (t.mode === 'code' && t.files.length) next.push(`task_diff (relecture, éventuellement fichier par fichier)`);
     next.push(t.provider === 'freebuff' ? 'task_continue (reprend la conversation Freebuff, --continue)' : 'task_continue (corrections / suite, même contexte worker)');
     if (t.worktree && t.files.length) next.push(`appliquer : git -C "${t.worktree.source}" apply "<maestro>/tasks/${t.id}/changes.patch"`);

@@ -443,3 +443,60 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(manager.diff(t.id)).toMatch(/Worktree supprimé/);
   });
 });
+
+describe('pilotage Freebuff pendant le travail (faux binaire, vrai pseudo-terminal)', () => {
+  const sent = async (id: string) => {
+    const end = Date.now() + 20_000;
+    while (!events(id).some((e) => e.type === 'submitted')) {
+      if (Date.now() > end) throw new Error('tour jamais envoyé');
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  };
+
+  it('une consigne reçue pendant un tour part au tour suivant, dans la même conversation', async () => {
+    const t = manager.start({ task: '@sleep 1500\n@write a.txt A', workspace: ws });
+    await sent(t.id);
+    manager.steer(t.id, '@write b.txt B', 'dashboard');
+    const final = await manager.wait(t.id, 60_000);
+    expect(final.status).toBe('done');
+    expect(final.freebuff?.turns).toBe(2);
+    expect(fs.readFileSync(path.join(ws, 'b.txt'), 'utf8')).toBe('B');
+    const ev = events(t.id);
+    expect(ev.find((e) => e.type === 'turn_start' && e.turn === 2)).toMatchObject({ kind: 'steer' });
+    expect(ev.find((e) => e.type === 'control' && e.action === 'delivered')).toMatchObject({ count: 1, turn: 2 });
+    expect(ev.filter((e) => e.type === 'freebuff' && String(e.message).startsWith('Lancement'))).toHaveLength(1);
+  });
+
+  it('pause avant la correction : rien n’est envoyé, la reprise transmet la correction préparée', async () => {
+    const check = node("process.exit(require('fs').readFileSync('v.txt','utf8')==='good'?0:1)");
+    const t = manager.start({ task: '@sleep 1500\n@write v.txt bad\n@onfix-write v.txt good', workspace: ws, verify: check });
+    await sent(t.id);
+    manager.pause(t.id, 'dashboard');
+    const paused = await manager.wait(t.id, 60_000);
+    expect(paused.status).toBe('paused');
+    expect(paused.reason).toMatch(/avant le tour 2/);
+    expect(paused.freebuff?.turns).toBe(1);
+    expect(paused.freebuff?.pendingKind).toBe('fix');
+    expect(paused.verifyResult?.passed).toBe(false);
+    expect(fs.readFileSync(path.join(ws, 'v.txt'), 'utf8')).toBe('bad');
+    const done = await manager.wait(manager.resume(t.id, 'dashboard').id, 60_000);
+    expect(done.status).toBe('done');
+    expect(done.freebuff?.turns).toBe(2);
+    expect(fs.readFileSync(path.join(ws, 'v.txt'), 'utf8')).toBe('good');
+  });
+
+  it('une consigne envoyée pendant la pause complète le message préparé', async () => {
+    const t = manager.start({ task: '@sleep 1500\n@write a.txt A', workspace: ws });
+    await sent(t.id);
+    manager.steer(t.id, '@write b.txt B', 'dashboard');
+    manager.pause(t.id, 'dashboard');
+    const paused = await manager.wait(t.id, 60_000);
+    expect(paused.status).toBe('paused');
+    expect(fs.existsSync(path.join(ws, 'b.txt'))).toBe(false);
+    const done = await manager.wait(manager.continue(t.id, '@write c.txt C', { origin: 'dashboard', reasoning: 'max' }).id, 60_000);
+    expect(done.status).toBe('done');
+    expect(done.reasoning).toBe('max');
+    expect(fs.readFileSync(path.join(ws, 'b.txt'), 'utf8')).toBe('B');
+    expect(fs.readFileSync(path.join(ws, 'c.txt'), 'utf8')).toBe('C');
+  });
+});

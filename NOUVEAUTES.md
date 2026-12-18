@@ -13,6 +13,9 @@ Ce qui change pour toi, en clair. Le tableau de bord l'affiche dans l'onglet « 
 
 ## 2026-12-18
 
+- Nouveau : tu peux mettre une tâche en pause depuis sa fiche : le worker finit son tour, puis attend que tu reprennes.
+- Nouveau : tu peux envoyer une consigne à un worker pendant qu’il travaille : elle part dès la fin de son tour en cours.
+- Nouveau : à la relance, tu peux changer le niveau de réflexion ou le modèle Freebuff, et restaurer les fichiers d’une tâche après l’aperçu.
 - Nouveau : l’onglet « Relecture » rejoue une tâche pas à pas (lecture, pause, vitesse ×1 à ×10, saut d’un incident à l’autre), seule, avec une autre tâche ou avec tout son lot, sans relancer le worker.
 
 - Nouveau : le journal permet de remonter au début de la tâche et signale les entrées illisibles.

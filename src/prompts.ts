@@ -91,3 +91,9 @@ ${output}
 
 Diagnose the root cause, fix it (do not weaken or delete the check or the tests unless the brief explicitly allows it), then call finish so Maestro can rerun the check.`;
 }
+
+/** Consignes reçues pendant le travail, insérées avant le prochain appel au modèle. */
+export function steerMessage(messages: Array<{ text: string; actor: string }>): string {
+  const from = messages.some((m) => m.actor === 'mcp') ? 'the orchestrator' : 'the user';
+  return `New instruction from ${from}, received while you were working. It takes priority over your previous plan:\n\n${messages.map((m) => m.text.trim()).join('\n\n')}`;
+}

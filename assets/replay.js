@@ -52,13 +52,13 @@ function mountReplay(root, task, tasks, { esc, eventRow, actorLabel, fmtDur }) {
     : e.type === 'verify_end' ? (e.passed ? 'réussi' : 'en échec')
     : e.type === 'control' ? ({ pause: 'pause demandée', message: 'consigne', delivered: 'consigne transmise', dropped: 'non transmise' })[e.action] || ''
     : e.name || e.turn || e.step || '';
-  const problem = (e) => ['history_gap', 'warning'].includes(e.type) || e.passed === false || e.ok === false ||
+  const problem = (e) => ['history_gap', 'warning'].includes(e.type) || (e.type === 'control' && e.action === 'dropped') || e.passed === false || e.ok === false ||
     ['failed','blocked','cancelled','error','timeout','interrupted'].includes(e.status);
   const filters = {
     all: () => true,
     issue: problem,
     files: (e) => ['files_observed','worker_file','reverted'].includes(e.type),
-    turn: (e) => ['turn_start','turn_end','continued','resumed','created'].includes(e.type),
+    turn: (e) => ['turn_start','turn_end','continued','resumed','created','control'].includes(e.type),
     check: (e) => e.type.startsWith('verify_') || e.kind === 'fix' || e.type === 'correction',
   };
   function pause() {

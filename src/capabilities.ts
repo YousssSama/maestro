@@ -34,7 +34,9 @@ export function capabilities(cfg: MaestroConfig, manager?: TaskManager) {
       background: true, continuation: true, resume: 'checkpoint-or-local-review', diff: true, revert: 'journal', revertPreview: true, gitWorktree: true,
       changeAudit: 'sha256-bounded', reviewTestChanges: true, verify: 'optional-code-only', writersPerWorkspace: 1, nestedWorkspaceLocks: true, osSandbox: false,
       activity: { cursor: true, maxPage: 500, attribution: ['mcp', 'cli', 'dashboard', 'local', 'worker', 'maestro', 'unknown'] },
-      dashboard: { replay: 'local-events', synchronizedReplay: true, resume: true, acknowledge: true, preview: true },
+      dashboard: { replay: 'local-events', synchronizedReplay: true, resume: true, acknowledge: true, preview: true, pause: true, steer: true, revert: 'journal-without-force', nextRunSettings: ['reasoning', 'model'] },
+      // Pilotage d'une tâche active : rien n'interrompt un tour Freebuff déjà envoyé, seule l'annulation l'arrête.
+      control: { pause: 'before-next-worker-message', steer: { freebuff: 'next-turn', api: 'next-model-call' }, settingsChange: 'next-run', midTurnInterrupt: false, reassign: false },
       batch: { maxTasks: 64, dependencies: true, verificationPerTask: true },
       nestedDelegation: false, tokenStreaming: false,
     },

@@ -228,7 +228,7 @@ Consulte maestro_capabilities pour choisir les paramètres. Les écritures dans 
     'task_resume',
     {
       title: 'Reprendre depuis le dernier point enregistré',
-      description: 'Après interruption ou blocage, reprend un envoi préparé ou retrouve la réponse locale. Aucun renvoi en cas de doute. Utilise task_continue pour de nouvelles consignes.',
+      description: 'Après interruption, blocage ou pause, reprend un envoi préparé ou retrouve la réponse locale. Aucun renvoi en cas de doute. Une pause vient de l’utilisateur : reprends seulement avec son accord. Utilise task_continue pour de nouvelles consignes.',
       inputSchema: { task_id: z.string(), wait_seconds: waitSchema },
     },
     async (args, extra) => {
@@ -244,7 +244,7 @@ Consulte maestro_capabilities pour choisir les paramètres. Les écritures dans 
     {
       title: 'Renvoyer la tâche au worker avec des consignes',
       description:
-        "Relance le MÊME worker avec ton retour de relecture (corrections précises, étape suivante, question à approfondir) : il garde son contexte (Freebuff : reprise de la conversation par --continue). La reprise est suspendue si des fichiers suivis ont été retouchés. Pour une tâche terminée, échouée, bloquée, annulée ou interrompue (ex. frontière de session Freebuff).",
+        "Relance le MÊME worker avec ton retour de relecture (corrections précises, étape suivante, question à approfondir) : il garde son contexte (Freebuff : reprise de la conversation par --continue). La reprise est suspendue si des fichiers suivis ont été retouchés. Pour une tâche terminée, échouée, bloquée, annulée, interrompue ou en pause (avec l’accord de l’utilisateur). Sur une tâche EN COURS, la consigne est transmise au prochain tour (Freebuff) ou au prochain appel au modèle (API), sans autre réglage, puis l’attente continue.",
       inputSchema: {
         task_id: z.string(),
         reviewed: z.boolean().optional().describe('Confirmer uniquement après examen du diff et des alertes en cas de revue requise.'),
@@ -252,12 +252,13 @@ Consulte maestro_capabilities pour choisir les paramètres. Les écritures dans 
         verify: z.string().nullable().optional().describe('Remplace la commande de vérification (null pour la retirer).'),
         max_steps: z.number().int().min(3).max(300).optional(),
         reasoning: z.enum(REASONING_CHOICES).optional().describe('Freebuff : change le niveau de réflexion pour cette relance (ex. "max" après un échec).'),
+        model: z.string().optional().describe('Freebuff : modèle de cette relance (fournisseur/modèle, voir maestro_capabilities).'),
         wait_seconds: waitSchema,
       },
     },
     async (args, extra) => {
       try {
-        const t = manager.continue(args.task_id, args.message, { reviewed: args.reviewed, verify: args.verify, maxSteps: args.max_steps, reasoning: args.reasoning });
+        const t = manager.continue(args.task_id, args.message, { reviewed: args.reviewed, verify: args.verify, maxSteps: args.max_steps, reasoning: args.reasoning, model: args.model });
         const final = await manager.wait(t.id, (args.wait_seconds ?? 240) * 1000, progressReporter(extra as Extra));
         return text(report(final));
       } catch (err) {
@@ -345,7 +346,7 @@ Consulte maestro_capabilities pour choisir les paramètres. Les écritures dans 
       description: 'Liste les tâches récentes (statut, coût, fichiers) et rappelle la configuration et l\'URL du tableau de bord.',
       inputSchema: {
         workspace: z.string().optional().describe('Filtrer sur un dossier.'),
-        status: z.enum(['queued', 'running', 'verifying', 'done', 'failed', 'blocked', 'cancelled', 'interrupted']).optional(),
+        status: z.enum(['queued', 'running', 'verifying', 'done', 'failed', 'blocked', 'cancelled', 'interrupted', 'paused']).optional(),
         limit: z.number().int().min(1).max(100).optional(),
       },
       annotations: { readOnlyHint: true },

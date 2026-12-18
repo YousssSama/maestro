@@ -71,6 +71,14 @@
   .s-running, .s-verifying { color: var(--run); background: var(--run-soft); }
   .s-running::before, .s-verifying::before { animation: pulse 1.2s ease-in-out infinite; }
   .s-queued, .s-cancelled { color: var(--idle); background: var(--idle-soft); }
+  .s-paused { color: var(--accent); background: var(--accent-soft); }
+  .pilot { border:1px solid color-mix(in srgb, var(--accent) 35%, transparent); background:var(--accent-soft); border-radius:10px; padding:10px 14px; margin:0 0 14px; }
+  .pilot p { margin:0; }
+  .pilot p + p, .pilot .say { margin-top:6px; }
+  .pilot .say { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .nextrun { display:flex; gap:10px; flex-wrap:wrap; margin:0 0 10px; }
+  .nextrun label { display:grid; gap:4px; flex:1 1 180px; color:var(--muted); font-size:12px; }
+  .nextrun select { color:var(--text); background:var(--bg); padding:7px; border:1px solid var(--line); border-radius:7px; }
   @keyframes pulse { 50% { opacity: 0.25; } }
 
   section.detail { overflow: auto; min-height: 0; }
@@ -236,7 +244,7 @@
   #rp-list button[aria-current=true] { background:var(--accent-soft); color:var(--accent); }
   #replay .ev { display:block; }
   #replay .ico { display:none; }
-  .wrap:has(#replay) > :is(.grid,.actions,.reason,.warnbox), .wrap:has(#replay) .head #cancel { display:none; }
+  .wrap:has(#replay) > :is(.grid,.actions,.reason,.warnbox,.pilot), .wrap:has(#replay) .head #cancel { display:none; }
   @media(max-width:1050px) { .rp-columns { grid-template-columns:minmax(0,1fr); } #replay { padding:12px; } }
 </style>
 </head>
@@ -283,6 +291,10 @@
   <h2 id="actionTitle"></h2>
   <div id="actionText"></div>
   <textarea id="instructions" rows="4" maxlength="4000" aria-label="Consigne de reprise" placeholder="Indique ce que le worker doit faire ensuite…"></textarea>
+  <div class="nextrun" id="nextRun" hidden>
+    <label>Réflexion de la relance <select id="nextReasoning"></select></label>
+    <label>Modèle de la relance <select id="nextModel"></select></label>
+  </div>
   <label id="reviewLabel"><input id="review" type="checkbox"> J’ai examiné les alertes, le diff et la commande de vérification.</label>
   <p id="actionError" role="alert"></p>
   <div class="actions"><button id="dismiss" class="btn">Fermer</button><button id="confirm" class="btn primary"></button></div>
@@ -293,7 +305,7 @@
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ACTIVE = new Set(['queued', 'running', 'verifying']);
-  const LABEL = { queued: 'En attente', running: 'En cours', verifying: 'Vérification', done: 'Terminée', failed: 'Échec', blocked: 'Bloquée', cancelled: 'Annulée', interrupted: 'Interrompue' };
+  const LABEL = { queued: 'En attente', running: 'En cours', verifying: 'Vérification', done: 'Terminée', failed: 'Échec', blocked: 'Bloquée', cancelled: 'Annulée', interrupted: 'Interrompue', paused: 'En pause' };
   const state = { tasks: [], filter: 'all', q: '', selected: null, tab: 'activity', detail: null, diff: null, diffFor: null, screen: '', info: null };
 
   const fmtTok = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n || 0);
@@ -408,14 +420,14 @@
   function matches(t) {
     if (state.filter === 'active' && !ACTIVE.has(t.status)) return false;
     if (state.filter === 'done' && (t.status !== 'done' || t.reviewRequired)) return false;
-    if (state.filter === 'issues' && !t.reviewRequired && !['failed', 'blocked', 'interrupted', 'cancelled'].includes(t.status)) return false;
+    if (state.filter === 'issues' && !t.reviewRequired && !['failed', 'blocked', 'interrupted', 'cancelled', 'paused'].includes(t.status)) return false;
     if (state.q) { const q = state.q.toLowerCase(); return (t.title + ' ' + t.workspace + ' ' + t.id + ' ' + (t.batch?.id || '') + ' ' + (t.batch?.key || '')).toLowerCase().includes(q); }
     return true;
   }
 
   function renderStats() {
     const ts = state.tasks;
-    const finished = ts.filter((t) => !ACTIVE.has(t.status));
+    const finished = ts.filter((t) => !ACTIVE.has(t.status) && t.status !== 'paused');
     const ok = finished.filter((t) => t.status === 'done' && !t.reviewRequired).length;
     $('#stActive').textContent = ts.filter((t) => ACTIVE.has(t.status)).length;
     $('#stTotal').textContent = ts.length;
@@ -481,9 +493,17 @@
       case 'decision': case 'acknowledged': case 'reviewed': case 'recovery':
       case 'notice': case 'freebuff': return row('sys', 'i', esc(e.message));
       case 'history_gap': case 'warning': return row('err', '⚠', `<b>${esc(e.message)}</b>`);
-      case 'turn_start': return row('call', '⇢', `<b>Tour ${esc(e.turn)}</b> en préparation (${e.kind === 'fix' ? 'correction après vérification' : e.kind === 'followup' ? 'suivi' : 'brief'})${e.session ? ` <span class="muted">· ${esc(e.session)}</span>` : ''}`);
+      case 'turn_start': return row('call', '⇢', `<b>Tour ${esc(e.turn)}</b> en préparation (${e.kind === 'fix' ? 'correction après vérification' : e.kind === 'followup' ? 'suivi' : e.kind === 'steer' ? 'consigne reçue pendant le travail' : 'brief'})${e.session ? ` <span class="muted">· ${esc(e.session)}</span>` : ''}`);
       case 'turn_end': return row(e.status === 'completed' ? 'ok' : 'err', '⇠', `Tour ${esc(e.turn)} : <b>${esc(e.status)}</b> en ${fmtDur(e.latencyMs)} · ${esc(e.steps)} étape(s) · ${esc(e.files)} fichier(s) touché(s)`);
       case 'cancel_requested': return row('err', '■', 'Annulation demandée');
+      case 'control': {
+        const quote = e.message ? '<div class="say" style="margin-top:4px">' + esc(e.message) + '</div>' : '';
+        if (e.action === 'pause') return row('err', '⏸', '<b>Pause demandée</b> · prend effet avant le prochain envoi au worker');
+        if (e.action === 'message') return row('say', '✉', '<b>Consigne pour le prochain tour</b>' + quote);
+        if (e.action === 'delivered') return row('sys', '✉', (e.count > 1 ? esc(e.count) + ' consignes ajoutées' : 'Consigne ajoutée') + ' au prochain message du worker');
+        return row('err', '⚠', e.request === 'pause' ? '<b>Pause sans effet</b> · ' + esc(e.reason || 'la tâche s’est arrêtée avant')
+          : '<b>Consigne non transmise</b> · ' + esc(e.reason || 'la tâche s’est arrêtée avant') + ' Renvoie-la avec « Envoyer une consigne ».' + quote);
+      }
       case 'reverted': return row('sys', '↺', `Annulation des modifications : ${(e.reverted || []).length} fichier(s) restauré(s)`);
       default: return row('sys', '·', esc(e.type));
     }
@@ -526,16 +546,27 @@
     const fb = t.freebuff || { turns: 0, latenciesMs: [] };
     const lat = fb.latenciesMs.length ? fb.latenciesMs.reduce((a, b) => a + b, 0) / fb.latenciesMs.length : 0;
     const worker = state.info?.freebuff?.workers?.find((w) => w.id === fb.workerId);
-    const decisions = d.events.filter((e) => ['decision','continued','reviewed','recovery','acknowledged','resumed'].includes(e.type));
+    const decisions = d.events.filter((e) => ['decision','continued','reviewed','recovery','acknowledged','resumed','control'].includes(e.type));
     const checks = d.events.filter((e) => e.type === 'verify_end');
     const fixes = fbt ? d.events.filter((e) => e.type === 'turn_start' && e.kind === 'fix').length
       : d.events.filter((e) => e.type === 'verify_start' && e.attempt > 1).length;
-    const incident = !active && (t.reviewRequired || t.status !== 'done' || t.warnings?.length);
+    const incident = !active && (t.reviewRequired || !['done', 'paused'].includes(t.status) || t.warnings?.length);
     const acknowledged = d.events.some((e) => e.type === 'acknowledged' && e.run === t.runs);
-    const actions = active ? '' : '<div class="actions">' +
-      (['interrupted','blocked'].includes(t.status) && !t.reviewRequired ? '<button class="btn" data-action="resume">Reprendre au dernier point</button>' : '') +
-      '<button class="btn primary" data-action="continue">Envoyer une consigne</button>' +
-      (t.mode === 'code' ? '<button class="btn" data-action="preview">Prévisualiser l’annulation</button>' : '') +
+    const controls = d.controls || [];
+    const pausing = controls.some((c) => c.kind === 'pause');
+    const notes = controls.filter((c) => c.kind === 'message');
+    const pilot = !active || !controls.length ? '' : '<div class="pilot" role="status">' +
+      (pausing ? '<p><b>⏸ Pause demandée</b> · le worker termine son tour en cours, rien ne lui est envoyé ensuite.</p>' : '') +
+      (notes.length ? '<p><b>✉ ' + (notes.length > 1 ? notes.length + ' consignes' : 'Une consigne') + ' en attente</b> · ' +
+        (fbt ? 'envoi dès la fin du tour en cours, avant la vérification.' : 'ajout avant le prochain appel au modèle.') + '</p>' +
+        notes.map((c) => '<div class="say">' + esc(c.text) + '</div>').join('') : '') + '</div>';
+    const live = !active ? '' : '<div class="actions">' +
+      (pausing ? '' : '<button class="btn" data-action="pause">Mettre en pause</button>') +
+      '<button class="btn primary" data-action="steer">Consigne pour le prochain tour</button></div>';
+    const actions = active ? live : '<div class="actions">' +
+      (['interrupted','blocked','paused'].includes(t.status) && !t.reviewRequired ? '<button class="btn' + (t.status === 'paused' ? ' primary' : '') + '" data-action="resume">Reprendre au dernier point</button>' : '') +
+      '<button class="btn' + (t.status === 'paused' && !t.reviewRequired ? '' : ' primary') + '" data-action="continue">Envoyer une consigne</button>' +
+      (t.mode === 'code' ? '<button class="btn" data-action="preview">Annuler les modifications…</button>' : '') +
       (incident ? acknowledged ? '<span class="muted">Incident lu</span>' : '<button class="btn" data-action="acknowledge">Marquer comme lu</button>' : '') + '</div>';
     const tabs = [
       ['activity', 'Activité', events.length],
@@ -582,6 +613,7 @@
     el.innerHTML = `<div class="wrap">
       <div class="head"><div style="flex:1;min-width:0"><h2>${esc(t.title)}</h2><div class="sub">${esc(t.id)} · ${esc(t.workspace)}</div></div>${taskBadge(t)}${active ? '<button class="btn" id="cancel">Annuler</button>' : ''}</div>
       ${actions}
+      ${pilot}
       ${d.incomplete ? '<div class="warnbox" role="alert">Journal incomplet. Certains événements peuvent manquer.</div>' : ''}
       ${t.batch ? '<div class="sub">Lot ' + esc(t.batch.id) + ' · ' + esc(t.batch.key) + (t.batch.dependsOn.length ? ' · après ' + t.batch.dependsOn.map(esc).join(', ') : '') + '</div>' : ''}
       ${t.reason && !active ? `<div class="reason ${t.status === 'failed' ? 'err' : ''}">${esc(t.reason)}</div>` : ''}
@@ -699,22 +731,44 @@
   $('#q').addEventListener('input', (e) => { state.q = e.target.value.trim(); renderList(); });
   let pending;
   const dialog = $('#action');
-  const titles = { resume: 'Reprendre au dernier point', continue: 'Envoyer une consigne', acknowledge: 'Marquer comme lu', cancel: 'Arrêter la tâche', preview: 'Prévisualiser l’annulation' };
+  const titles = { resume: 'Reprendre au dernier point', continue: 'Envoyer une consigne', acknowledge: 'Marquer comme lu', cancel: 'Arrêter la tâche',
+    preview: 'Annuler les modifications', revert: 'Restaurer ces fichiers', pause: 'Mettre en pause', steer: 'Consigne pour le prochain tour' };
+  const confirmLabels = { steer: 'Envoyer au prochain tour' };
+  let caps;
+  async function nextRunOptions(t) {
+    // Réglages appliqués à la relance : niveau de réflexion et modèle Freebuff (liste locale, sans requête au fournisseur).
+    caps ??= await getJSON('/api/capabilities').catch(() => null);
+    const fb = caps?.freebuff;
+    const option = (v, l) => '<option value="' + esc(v) + '">' + esc(l) + '</option>';
+    $('#nextReasoning').innerHTML = option('', 'Inchangée · ' + (t.reasoning || fb?.reasoning?.default || 'auto')) +
+      (fb?.reasoning?.choices || []).filter((c) => c !== t.reasoning).map((c) => option(c, c)).join('');
+    $('#nextModel').innerHTML = option('', 'Inchangé · ' + (t.freebuff?.model || t.model)) +
+      Object.keys(fb?.reasoning?.knownModelLevels || {}).filter((m) => m !== t.model).map((m) => option(m, m)).join('');
+  }
   async function showAction(name) {
     const t = state.detail.task;
+    const fbt = t.provider === 'freebuff';
     const action = pending = { id: t.id, name, updatedAt: t.updatedAt, needsReview: name === 'continue' && t.reviewRequired };
     $('#actionTitle').textContent = titles[name];
     $('#actionError').textContent = '';
-    $('#instructions').hidden = name !== 'continue';
+    $('#instructions').hidden = name !== 'continue' && name !== 'steer';
     $('#instructions').value = '';
+    $('#nextRun').hidden = !(name === 'continue' && fbt);
+    if (name === 'continue' && fbt) nextRunOptions(t);
     $('#reviewLabel').hidden = !action.needsReview;
     $('#review').checked = false;
     $('#confirm').hidden = name === 'preview';
     $('#confirm').disabled = false;
-    $('#confirm').textContent = titles[name];
+    $('#confirm').textContent = confirmLabels[name] || titles[name];
     $('#actionText').textContent = t.title + '\n' + t.workspace + '\n' +
       (name === 'preview' ? 'Calcul…' : name === 'cancel' ? 'Les fichiers déjà modifiés seront conservés.'
        : name === 'acknowledge' ? 'La revue reste indépendante de cette action.'
+       : name === 'pause' ? (fbt
+         ? 'Freebuff termine son tour en cours : un tour déjà envoyé ne s’interrompt qu’en annulant la tâche. Ensuite, rien ne lui est envoyé, ni correction ni consigne.'
+         : 'Le worker s’arrête avant son prochain appel au modèle.') + '\nTu pourras reprendre, ajouter une consigne ou annuler les modifications.'
+       : name === 'steer' ? (fbt
+         ? 'Freebuff ne lit aucun message pendant un tour. La consigne partira dès la fin du tour en cours, avant la vérification, dans la même conversation.'
+         : 'La consigne sera ajoutée avant le prochain appel au modèle, dans le même contexte.')
        : 'Worker ' + t.provider + ' · ' + (t.freebuff?.model || t.model) + '. Une session peut être consommée.' + (t.verify ? '\nVérification prévue · ' + t.verify : ''));
     dialog.showModal();
     if (name !== 'preview') return;
@@ -724,8 +778,14 @@
       if (!r.ok) throw new Error(p.error);
       if (pending !== action) return;
       $('#actionText').textContent = (p.removeWorktree ? 'Suppression du worktree ' + p.removeWorktree + '\n' : '') +
-        'À restaurer ou retirer · ' + (p.paths.join(', ') || 'aucun') + '\nPréservés · ' + (p.skipped.join(', ') || 'aucun') +
-        '\nHors journal · ' + (p.uncovered.join(', ') || 'aucun') + '\n\nAucun fichier modifié par cet aperçu.';
+        'À restaurer ou retirer · ' + (p.paths.join(', ') || 'aucun') + '\nPréservés (retouchés depuis) · ' + (p.skipped.join(', ') || 'aucun') +
+        '\nHors journal, à vérifier à la main · ' + (p.uncovered.join(', ') || 'aucun') + '\n\nAucun fichier modifié par cet aperçu.';
+      // Restauration sans forçage : les retouches faites depuis restent intactes.
+      if (p.paths.length || p.removeWorktree) {
+        action.name = 'revert';
+        $('#confirm').textContent = titles.revert;
+        $('#confirm').hidden = false;
+      }
     } catch (e) { if (pending === action) $('#actionError').textContent = e.message; }
   }
   $('#dismiss').onclick = () => dialog.close();
@@ -733,17 +793,22 @@
     const a = pending;
     const message = $('#instructions').value.trim();
     const reviewed = $('#review').checked;
-    if (a.name === 'continue' && !message) { $('#actionError').textContent = 'Indique une consigne.'; return; }
+    if ((a.name === 'continue' || a.name === 'steer') && !message) { $('#actionError').textContent = 'Indique une consigne.'; return; }
+    const nextRun = a.name === 'continue' && !$('#nextRun').hidden ? { reasoning: $('#nextReasoning').value, model: $('#nextModel').value } : {};
     if (a.needsReview && !reviewed) { $('#actionError').textContent = 'Confirme la revue pour poursuivre.'; return; }
     $('#confirm').disabled = true;
     try {
       const r = await fetch('/api/tasks/' + encodeURIComponent(a.id) + '/' + a.name, {
         method: 'POST', headers: { 'x-maestro': '1', 'content-type': 'application/json' },
-        body: JSON.stringify({ message, reviewed, updatedAt: a.updatedAt }),
+        body: JSON.stringify({ message, reviewed, updatedAt: a.updatedAt, ...nextRun }),
       });
       const result = await r.json();
       if (!r.ok) throw new Error(result.error || 'Action impossible');
-      if (pending === a) dialog.close();
+      if (a.name === 'revert' && pending === a) {
+        $('#actionText').textContent = 'Restaurés · ' + (result.reverted.join(', ') || 'aucun') + '\nPréservés · ' + (result.skipped.join(', ') || 'aucun') +
+          '\nHors journal, à vérifier à la main · ' + (result.uncovered.join(', ') || 'aucun');
+        $('#confirm').hidden = true;
+      } else if (pending === a) dialog.close();
       await refreshList();
       await refreshDetail(true);
     } catch (e) {

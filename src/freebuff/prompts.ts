@@ -32,6 +32,15 @@ export function freebuffFixMessage(command: string, exitCode: number | null, out
   );
 }
 
+/** Consignes reçues pendant le travail, transmises au tour suivant. Un paragraphe par consigne, texte intact. */
+export function freebuffSteer(messages: Array<{ text: string; actor: string }>, verify?: string): string {
+  const from = messages.some((m) => m.actor === 'mcp') ? 'the orchestrator' : 'the user';
+  let text = `New instruction from ${from}, received while you were working. It takes priority over your previous plan:\n\n` +
+    messages.map((m) => clean(m.text)).join('\n\n');
+  if (verify) text += `\n\nAcceptance check: \`${verify}\` must exit with code 0. Maestro runs it after your response.`;
+  return clean(text);
+}
+
 export function freebuffFollowUp(message: string, verify?: string): string {
   let text = `Follow-up from the orchestrator after reviewing your work:\n\n${message}`;
   if (verify) text += `\n\nAcceptance check: \`${verify}\` must exit with code 0. Maestro runs it after your response.`;

@@ -20,10 +20,23 @@ import { fileObservation } from './activity.js';
 import { ChangeAudit } from './changeaudit.js';
 import { Journal } from './journal.js';
 import { checkCommand } from './policy.js';
-import { buildBrief, systemPrompt, verifyFailedMessage } from './prompts.js';
+import { buildBrief, steerMessage, systemPrompt, verifyFailedMessage } from './prompts.js';
 import { addUsage, ChatClient, type ChatMessage, emptyUsage } from './provider.js';
 import { clipOutput, detectShell } from './shell.js';
 import { type RequestOrigin, ACTIVE_STATUSES, isPidAlive, newTaskId, type Task, type TaskStore } from './store.js';
+
+export interface ContinueOptions {
+  verify?: string | null;
+  maxSteps?: number;
+  reasoning?: string;
+  /** Freebuff : modèle de la prochaine passe (fournisseur/modèle). */
+  model?: string;
+  reviewed?: boolean;
+  origin?: RequestOrigin;
+}
+
+const MAX_STEER_CHARS = 4000;
+const MAX_PENDING_STEERS = 10;
 import { ToolRuntime, type TaskMode } from './tools.js';
 import { runVerification } from './verify.js';
 import { Workspace } from './workspace.js';
@@ -216,8 +229,8 @@ export class TaskManager extends EventEmitter {
   resume(id: string, origin = this.origin): Task {
     this.store.reapOrphans();
     return this.transition(id, (task) => {
-      if (!['interrupted', 'blocked'].includes(task.status) || this.running.has(task.id)) {
-        throw new TaskInputError('La reprise sans consigne nécessite une tâche interrompue ou bloquée.');
+      if (!['interrupted', 'blocked', 'paused'].includes(task.status) || this.running.has(task.id)) {
+        throw new TaskInputError('La reprise sans consigne nécessite une tâche interrompue, bloquée ou en pause.');
       }
       const st = task.freebuff;
       const phase = st?.submission?.phase ?? task.apiPhase;
@@ -250,6 +263,7 @@ export class TaskManager extends EventEmitter {
         if (!messages.length) throw new TaskInputError('Historique indisponible.');
         job = { kind: 'api', messages: repairHistory(messages) };
       }
+      this.dropControls(task.id, 'Demande antérieure à cette reprise.');
       task.runs++;
       task.ownerPid = process.pid;
       task.status = 'queued';
@@ -261,16 +275,74 @@ export class TaskManager extends EventEmitter {
     });
   }
 
-  continue(id: string, message: string, opts: { verify?: string | null; maxSteps?: number; reasoning?: string; reviewed?: boolean; origin?: RequestOrigin } = {}): Task {
+  /**
+   * Sur une tâche arrêtée, relance le worker avec une consigne. Sur une tâche active, la consigne est
+   * transmise au prochain point d'arrêt (voir steer) : les réglages ne changent qu'à la relance suivante.
+   */
+  continue(id: string, message: string, opts: ContinueOptions = {}): Task {
+    const current = this.mustGet(id);
+    if (ACTIVE_STATUSES.has(current.status)) {
+      if (opts.verify !== undefined || opts.maxSteps || opts.reasoning || opts.model) {
+        throw new TaskInputError(`La tâche ${current.id} est en cours : une consigne peut lui être transmise au prochain tour, mais la vérification, le budget, le modèle et la réflexion changent seulement à la prochaine relance. Mets-la en pause ou attends la fin.`);
+      }
+      return this.steer(current.id, message, opts.origin);
+    }
     return this.transition(id, () => this.continueLocked(id, message, opts));
   }
 
-  private continueLocked(id: string, message: string, opts: { verify?: string | null; maxSteps?: number; reasoning?: string; reviewed?: boolean; origin?: RequestOrigin } = {}): Task {
+  /** Pause avant le prochain envoi au worker (Freebuff : tour suivant ; API : prochain appel au modèle). */
+  pause(id: string, origin = this.origin): Task {
+    const task = this.mustGet(id);
+    if (!ACTIVE_STATUSES.has(task.status)) throw new TaskInputError(`La tâche ${task.id} n’est plus en cours (${task.status}).`);
+    if (this.store.pendingControls(task.id).some((c) => c.kind === 'pause')) return task;
+    this.request(task.id, 'pause', origin);
+    return this.store.get(task.id) ?? task;
+  }
+
+  /** Consigne transmise au worker au prochain point d'arrêt, sans attendre la fin de la tâche. */
+  steer(id: string, message: string, origin = this.origin): Task {
+    const text = message?.trim();
+    if (!text) throw new TaskInputError('Le message de suivi est vide.');
+    if (text.length > MAX_STEER_CHARS) throw new TaskInputError(`Consigne trop longue (${MAX_STEER_CHARS} caractères au plus).`);
+    const task = this.mustGet(id);
+    if (!ACTIVE_STATUSES.has(task.status)) throw new TaskInputError(`La tâche ${task.id} n’est plus en cours : utilise une relance avec consigne.`);
+    if (this.store.pendingControls(task.id).filter((c) => c.kind === 'message').length >= MAX_PENDING_STEERS) {
+      throw new TaskInputError('Trop de consignes en attente : attends le prochain tour du worker.');
+    }
+    this.request(task.id, 'message', origin, text);
+    return this.store.get(task.id) ?? task;
+  }
+
+  private request(id: string, kind: 'pause' | 'message', origin: RequestOrigin, text?: string): void {
+    this.event(id, { type: 'control', action: kind, actor: origin, ...(text ? { message: text.slice(0, 2000) } : {}) });
+    const request = this.store.requestControl(id, kind, origin, text);
+    // La tâche a pu se terminer au même moment : une demande non prise est retirée, jamais gardée pour une relance future.
+    if (!ACTIVE_STATUSES.has(this.store.get(id)?.status ?? 'done') && this.store.removeControl(id, request.id)) {
+      this.event(id, { type: 'control', action: 'dropped', request: kind, requestedBy: origin, reason: 'La tâche s’est arrêtée au même moment.' });
+      throw new TaskInputError(`La tâche ${id} vient de se terminer : utilise une relance avec consigne.`);
+    }
+  }
+
+  /** Demandes restées sans effet : elles sont retirées et signalées dans le journal, jamais rejouées plus tard. */
+  private dropControls(id: string, reason: string): void {
+    for (const c of this.store.takeControls(id)) {
+      this.event(id, { type: 'control', action: 'dropped', request: c.kind, requestedBy: c.actor, ...(c.text ? { message: c.text.slice(0, 2000) } : {}), reason });
+    }
+  }
+
+  private continueLocked(id: string, message: string, opts: ContinueOptions = {}): Task {
     const reasoning = opts.reasoning?.trim().toLowerCase();
     if (reasoning && !isReasoningChoice(reasoning)) {
       throw new TaskInputError(`Niveau de réflexion inconnu : "${opts.reasoning}" (attendu : ${REASONING_CHOICES.join(', ')}).`);
     }
+    const model = opts.model?.trim();
     const task = this.mustGet(id);
+    if (model && (task.provider !== 'freebuff' || !isModelId(model))) {
+      throw new TaskInputError(task.provider !== 'freebuff'
+        ? 'Le changement de modèle à la relance concerne le worker Freebuff.'
+        : `Modèle Freebuff invalide : "${model}" (attendu : fournisseur/modèle, ex. deepseek/deepseek-v4-flash).`);
+    }
+    const wasPaused = task.status === 'paused';
     if (ACTIVE_STATUSES.has(task.status) || this.running.has(task.id)) throw new TaskInputError(`La tâche ${id} est encore en cours (${task.status}) : attends-la ou annule-la.`);
     if (!message?.trim()) throw new TaskInputError('Le message de suivi est vide.');
     if (task.worktree && !fs.existsSync(task.workspace)) throw new TaskInputError(`Le worktree de la tâche ${task.id} a été supprimé : relance une nouvelle tâche.`);
@@ -285,6 +357,11 @@ export class TaskManager extends EventEmitter {
     }
     if (opts.maxSteps) task.maxSteps = Math.max(3, Math.min(300, opts.maxSteps));
     if (reasoning && task.provider === 'freebuff') task.reasoning = reasoning;
+    if (model && model !== task.model) {
+      this.event(task.id, { type: 'decision', actor: opts.origin ?? this.origin, message: `Modèle de la prochaine passe : ${model} (au lieu de ${task.model}).` });
+      task.model = model;
+    }
+    this.dropControls(task.id, 'Demande antérieure à cette relance.');
     task.status = 'queued';
     task.reason = undefined;
     task.verifyResult = undefined;
@@ -296,11 +373,14 @@ export class TaskManager extends EventEmitter {
       const followUp = freebuffFollowUp(message.trim(), task.verify);
       // Brief jamais parvenu à Freebuff (blocage au démarrage) : on le renvoie avec le suivi.
       const unsent = st.turns === 0 && st.submission?.phase === 'prepared';
-      st.pendingPrompt =
-        unsent
+      // Pause : le message préparé (brief, correction ou consignes) reste en tête, la nouvelle consigne le complète.
+      const held = wasPaused && st.submission?.phase === 'prepared' ? st.pendingPrompt : undefined;
+      st.pendingPrompt = held
+        ? `${held}\n\n${followUp}`
+        : unsent
           ? `${freebuffBrief({ task: task.brief, mode: task.mode, verify: task.verify, contextFiles: task.contextFiles, workspace: task.workspace })}\n\n${followUp}`
           : followUp;
-      st.pendingKind = unsent ? 'brief' : 'followup';
+      st.pendingKind = held ? st.pendingKind ?? 'followup' : unsent ? 'brief' : 'followup';
       st.submission = { phase: 'prepared', turn: st.turns + 1 };
       this.store.save(task);
       this.event(task.id, { type: 'continued', actor: opts.origin ?? this.origin, message: message.trim().slice(0, 2000), run: task.runs });
@@ -396,7 +476,7 @@ export class TaskManager extends EventEmitter {
       removeWorktree: task.worktree && !skipped.length ? task.worktree.root : undefined };
   }
 
-  revert(id: string, force = false, dryRun = false): { reverted: string[]; skipped: string[]; task: Task } {
+  revert(id: string, force = false, dryRun = false, origin = this.origin): { reverted: string[]; skipped: string[]; task: Task } {
     const task = this.mustGet(id);
     if (ACTIVE_STATUSES.has(task.status)) throw new TaskInputError(`La tâche ${task.id} est en cours : annule-la d'abord.`);
     const release = this.tryWorkspace(task.workspace, task.id);
@@ -404,18 +484,18 @@ export class TaskManager extends EventEmitter {
     try {
       return this.transition(task.id, (current) => {
         if (ACTIVE_STATUSES.has(current.status)) throw new TaskInputError('Tâche en cours.');
-        return this.revertLocked(current, force, dryRun);
+        return this.revertLocked(current, force, dryRun, origin);
       });
     } finally { release(); }
   }
 
-  private revertLocked(task: Task, force: boolean, dryRun: boolean) {
+  private revertLocked(task: Task, force: boolean, dryRun: boolean, origin: RequestOrigin) {
     if (task.worktree) {
       if (!force && fs.existsSync(task.worktree.root)) {
         const journal = new Journal(this.store.dir(task.id), Workspace.open(task.workspace));
         const skipped = [...new Set([...journal.drifted(), ...worktreeDrift(task.worktree, journal.paths())])];
         if (skipped.length) {
-          if (!dryRun) this.event(task.id, { type: 'reverted', requestedBy: this.origin, reverted: [], skipped });
+          if (!dryRun) this.event(task.id, { type: 'reverted', requestedBy: origin, reverted: [], skipped });
           return { reverted: [], skipped, task };
         }
       }
@@ -424,7 +504,7 @@ export class TaskManager extends EventEmitter {
       if (fs.existsSync(task.worktree.root)) removeWorktree(task.worktree);
       task.files = [];
       this.store.save(task);
-      this.event(task.id, { type: 'reverted', requestedBy: this.origin, reverted, skipped: [], worktreeRemoved: task.worktree.root });
+      this.event(task.id, { type: 'reverted', requestedBy: origin, reverted, skipped: [], worktreeRemoved: task.worktree.root });
       return { reverted, skipped: [], task };
     }
     const ws = Workspace.open(task.workspace);
@@ -433,7 +513,7 @@ export class TaskManager extends EventEmitter {
     if (dryRun) return { ...res, task };
     task.files = journal.changes();
     this.store.save(task);
-    this.event(task.id, { type: 'reverted', requestedBy: this.origin, reverted: res.reverted, skipped: res.skipped });
+    this.event(task.id, { type: 'reverted', requestedBy: origin, reverted: res.reverted, skipped: res.skipped });
     return { ...res, task };
   }
 
@@ -590,6 +670,7 @@ export class TaskManager extends EventEmitter {
           lease: lease!,
           update: (t) => this.update(t),
           event: (e) => this.event(id, e),
+          controls: { peek: () => this.store.pendingControls(id), take: () => this.store.takeControls(id) },
         });
       } else {
         await this.runPipeline(task, job.messages, abort.signal);
@@ -604,6 +685,11 @@ export class TaskManager extends EventEmitter {
       this.event(id, { type: 'status', status: task.status, reason: task.reason });
     } finally {
       clearInterval(cancelPoll);
+      try {
+        this.dropControls(id, 'La tâche s’est arrêtée avant le prochain envoi au worker.');
+      } catch {
+        /* journal indisponible : les demandes restent sur disque et seront signalées à la prochaine relance */
+      }
       releaseWs?.();
       slot?.release();
       lease?.release();
@@ -649,6 +735,14 @@ export class TaskManager extends EventEmitter {
       if (signature !== previousFiles) this.event(task.id, observation);
       previousFiles = signature;
     };
+    // Consignes et pause reçues pendant le travail, appliquées avant le prochain appel au modèle.
+    const interject = () => {
+      const taken = this.store.takeControls(task.id);
+      const notes = taken.flatMap((c) => (c.kind === 'message' && c.text ? [{ text: c.text, actor: c.actor }] : []));
+      if (notes.length) this.event(task.id, { type: 'control', action: 'delivered', count: notes.length });
+      return { message: notes.length ? steerMessage(notes) : undefined, pause: taken.some((c) => c.kind === 'pause') };
+    };
+    const steerPending = () => !task.reviewRequired && this.store.pendingControls(task.id).some((c) => c.kind === 'message');
     const onEvent = (e: WorkerEvent) => {
       if (e.type === 'step') {
         task.steps += 1;
@@ -687,10 +781,13 @@ export class TaskManager extends EventEmitter {
           recordFiles();
           this.update(task);
         },
+        interject,
       });
       this.store.saveMessages(task.id, messages);
 
       const review = await inspect();
+      // Une consigne arrivée pendant le dernier appel relance le worker avant la vérification.
+      if (outcome.status === 'finished' && !review && steerPending()) continue;
       if (outcome.status !== 'finished' || !task.verify || review) break;
 
       attempt++;
@@ -705,10 +802,14 @@ export class TaskManager extends EventEmitter {
         outcome = { ...outcome, status: 'cancelled', error: 'Annulée' };
         break;
       }
-      if (await inspect() || passed || attempt >= maxAttempts) break;
+      if (await inspect()) break;
+      const steer = steerPending();
+      if (!steer && (passed || attempt >= maxAttempts)) break;
       if (task.maxSteps - stepsThisRun <= 0) break;
-      this.event(task.id, { type: 'correction', attempt, message: 'Correction automatique après échec de la vérification.' });
-      messages.push({ role: 'user', content: verifyFailedMessage(task.verify, v.result.exitCode, v.output, attempt, maxAttempts) });
+      if (!passed) {
+        this.event(task.id, { type: 'correction', attempt, message: 'Correction automatique après échec de la vérification.' });
+        messages.push({ role: 'user', content: verifyFailedMessage(task.verify, v.result.exitCode, v.output, attempt, maxAttempts) });
+      }
       task.status = 'running';
       this.update(task);
     }
@@ -743,6 +844,10 @@ export class TaskManager extends EventEmitter {
       case 'cancelled':
         task.status = 'cancelled';
         task.reason = 'Annulée';
+        break;
+      case 'paused':
+        task.status = 'paused';
+        task.reason = 'En pause avant le prochain appel au modèle. « Reprendre » repart de ce point ; « Envoyer une consigne » ajoute des instructions.';
         break;
       default:
         task.status = 'failed';

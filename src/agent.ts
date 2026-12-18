@@ -1,7 +1,7 @@
 import type { ChatClient, ChatMessage, Usage } from './provider.js';
 import type { FinishArgs, ToolRuntime } from './tools.js';
 
-export type WorkerStatus = 'finished' | 'blocked' | 'max_steps' | 'timeout' | 'cancelled' | 'stuck' | 'error';
+export type WorkerStatus = 'finished' | 'blocked' | 'max_steps' | 'timeout' | 'cancelled' | 'stuck' | 'error' | 'paused';
 
 export interface WorkerOutcome {
   status: WorkerStatus;
@@ -30,6 +30,11 @@ export interface WorkerOptions {
   onUsage: (u: Usage) => void;
   /** Appelé après chaque étape (persistance). */
   onCheckpoint?: (final?: string) => void;
+  /**
+   * Pilotage avant chaque appel au modèle : un message à ajouter à l'historique (consignes reçues pendant
+   * le travail) et/ou une pause. L'historique reste valide : tous les résultats d'outils sont déjà présents.
+   */
+  interject?: () => { message?: string; pause: boolean };
 }
 
 function parseArgs(raw: string): { args: Record<string, unknown>; error?: string } {
@@ -122,6 +127,11 @@ export async function runWorker(o: WorkerOptions): Promise<WorkerOutcome> {
   while (step < o.maxSteps) {
     if (o.signal.aborted) return outcome('cancelled', lastText, 'Annulée');
     if (Date.now() > o.deadline) return outcome('timeout', await finalSummary(o, 'time budget exhausted'), 'Délai de la tâche dépassé');
+    const control = o.interject?.();
+    if (control?.message) o.messages.push({ role: 'user', content: control.message });
+    // Point de reprise enregistré : une pause repart d'ici sans renvoyer de message incertain.
+    if (control?.message || control?.pause) o.onCheckpoint?.();
+    if (control?.pause) return outcome('paused', lastText);
 
     step++;
     o.onEvent({ type: 'step', step });

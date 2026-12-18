@@ -198,7 +198,7 @@ Ensuite, Opus décide de la suite :
 | `task_events` | lire le journal attribué, page par page |
 | `task_diff` | relire le diff, éventuellement d'un seul fichier (`path`) pour économiser des tokens |
 | `task_resume` | reprendre après interruption (`maestro resume <id>`) ou récupérer une réponse sans nouvel envoi |
-| `task_continue` | renvoyer des corrections précises au même worker (Freebuff : même conversation, `--continue`) |
+| `task_continue` | renvoyer des corrections précises au même worker (Freebuff : même conversation, `--continue`) ; sur une tâche en cours, consigne transmise au prochain tour |
 | `task_revert` | prévisualiser avec `dry_run: true` (`maestro revert <id> --dry-run`), puis restaurer les fichiers couverts ou supprimer le worktree après contrôle |
 | `task_wait` | attendre une tâche lancée en arrière-plan (`wait_seconds: 0`) |
 | `task_cancel` | arrêter une tâche en cours (Freebuff : Échap, puis arrêt propre) |
@@ -395,7 +395,7 @@ Le serveur MCP démarre le tableau de bord sur **http://127.0.0.1:4317** (ou `no
 - L’en-tête affiche les profils Freebuff, les fenêtres disponibles, les quotas Claude et l’heure de dernière synchronisation. Un clic sur un profil occupé ouvre sa tâche.
 - Recherche par titre, dossier, identifiant de tâche ou de lot. Les alertes peuvent être marquées comme lues sans lever la revue.
 - L’onglet « Décisions et contrôles » regroupe consignes, choix de réflexion, corrections, résultats et fichiers à examiner. « Rapport » détaille les fichiers modifiés.
-- Reprise au dernier point, envoi d’une consigne et aperçu de l’annulation depuis la fiche. Une reprise avec incident exige une confirmation de revue. Les confirmations du fournisseur restent à effectuer dans son client.
+- Pendant le travail : pause et consigne pour le prochain tour. Après l’arrêt : reprise au dernier point, consigne avec niveau de réflexion ou modèle de relance, aperçu puis restauration des fichiers (sans forçage). Une reprise avec incident exige une confirmation de revue. Les confirmations du fournisseur restent à effectuer dans son client.
 - Activité, étapes, outils, vérifications, alertes, rapport, diff et brief par tâche.
 - État local de Freebuff et durée restante de la fenêtre suivie par Maestro.
 
@@ -440,7 +440,8 @@ maestro measure <nom> direct|delegated start|stop
 maestro freebuff status          version, connexion, file d'attente, sessions du jour
 maestro freebuff models          modèles proposés (menu /model ouvert puis refermé, sans sélection)
 maestro tasks | show <id> | diff <id> [chemin] | cancel <id>
-maestro resume <id> | continue <id> "<msg>" [--reviewed] | revert <id> [--dry-run] [--force]
+maestro resume <id> | continue <id> "<msg>" [--reviewed] [--reasoning niveau] [--model id] | revert <id> [--dry-run] [--force]
+maestro pause <id>               pause avant le prochain envoi au worker
 maestro doctor | init | install-skill | dashboard | mcp
 ```
 
@@ -456,6 +457,26 @@ ou d’un incident au suivant. Les attentes de plus de 2 s sont raccourcies : un
 minutes. « Synchroniser » mélange sur une même chronologie deux tâches ou tout un lot, pour voir ce que faisait chaque
 worker au même moment. Le panneau « Fichiers à cet instant » montre les états relevés par Maestro à la fin de chaque étape
 ou tour (chemins et lignes, sans contenu). Le lecteur lit tout le journal, au-delà des 600 derniers événements de l’onglet Activité.
+
+### Piloter un worker en cours
+
+Depuis la fiche d’une tâche active, ou avec `maestro pause <id>` et `maestro continue <id> "<consigne>"` :
+
+- **Mettre en pause** : le worker termine ce qu’il a commencé, puis Maestro ne lui envoie plus rien, ni correction ni
+  consigne. Un tour Freebuff déjà envoyé ne s’interrompt pas sans annuler la tâche : la pause prend effet à la fin du tour.
+  La vérification de ce tour s’exécute encore ; si elle réussit, la tâche se termine normalement. Avec le worker API, la
+  pause prend effet avant le prochain appel au modèle. La tâche passe **En pause** et garde le message préparé.
+- **Consigne pour le prochain tour** : Freebuff ne lit aucun message pendant un tour. La consigne part dès la fin du tour
+  en cours, dans la même conversation, avant la vérification. En API, elle s’ajoute avant le prochain appel au modèle.
+  Une consigne arrivée trop tard (tâche arrêtée entre-temps, revue requise) n’est jamais rejouée plus tard : l’Activité
+  la signale « non transmise ».
+- **En pause** : « Reprendre » envoie le message préparé. « Envoyer une consigne » le complète et peut changer le niveau
+  de réflexion ou le modèle Freebuff de la relance. « Annuler les modifications… » montre l’aperçu, puis restaure les
+  fichiers couverts par le journal sans écraser les retouches faites depuis.
+
+Chaque demande est attribuée dans l’Activité (tableau, CLI ou orchestrateur MCP). Pour Opus, `task_continue` sur une tâche
+en cours transmet la consigne au prochain tour, et le skill lui interdit de lever une pause sans ton accord. Non couvert :
+interrompre un tour Freebuff sans l’annuler, réaffecter une tâche à un autre worker, créer une tâche depuis le tableau.
 
 ### Journal de tâche
 

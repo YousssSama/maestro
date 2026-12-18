@@ -14,7 +14,7 @@ import { withReadonlyCopy } from '../readonly.js';
 import { redactSecrets } from '../redact.js';
 import { clipOutput, detectShell } from '../shell.js';
 import { TurnSnapshot } from '../snapshot.js';
-import type { FreebuffTaskState, Task, TaskStore } from '../store.js';
+import type { ControlRequest, FreebuffTaskState, Task, TaskStore } from '../store.js';
 import { runVerification } from '../verify.js';
 import { Workspace } from '../workspace.js';
 import { authStatus } from './auth.js';
@@ -25,7 +25,7 @@ export { ledgerFor };
 import type { FreebuffLease } from './lock.js';
 import { applySettings, isModelId, type ModelOverride, restorePendingModel } from './model.js';
 import { expectedLabel, isReasoningChoice, planReasoning, type ReasoningPlan } from './reasoning.js';
-import { freebuffFixMessage } from './prompts.js';
+import { freebuffFixMessage, freebuffSteer } from './prompts.js';
 import { FreebuffUnavailable, resolveFreebuff } from './resolve.js';
 import { FreebuffBlocked, FreebuffSession, freebuffEnv, type TurnResult } from './session.js';
 import { commands, type ToolUse, writtenPaths } from './transcript.js';
@@ -39,7 +39,12 @@ export interface FreebuffRunDeps {
   lease: FreebuffLease;
   update: (t: Task) => void;
   event: (e: { type: string; [k: string]: unknown }) => void;
+  /** Pilotage pendant le travail : consultation sans retrait, puis retrait au moment d'envoyer le tour suivant. */
+  controls?: { peek: () => ControlRequest[]; take: () => ControlRequest[] };
 }
+
+/** Pause demandée : rien n'a été envoyé pour le tour suivant, le message préparé est conservé. */
+class PauseRequested extends Error {}
 
 export function modelMarker(cfg: MaestroConfig): string {
   return path.join(cfg.home, 'freebuff-settings.restore.json');
@@ -145,6 +150,25 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
     warnings.add(w);
     d.event({ type: 'warning', message: w });
   };
+  // Freebuff n'accepte pas de message pendant un tour : consignes et pause s'appliquent juste avant l'envoi suivant.
+  const pendingSteer = () => !task.reviewRequired && Boolean(d.controls?.peek().some((c) => c.kind === 'message'));
+  const beforeSend = (message: string, nextKind: string): string => {
+    const taken = d.controls?.take() ?? [];
+    const notes = taken.flatMap((c) => (c.kind === 'message' && c.text ? [{ text: c.text, actor: c.actor }] : []));
+    let out = message;
+    if (notes.length) {
+      const steer = freebuffSteer(notes, task.verify);
+      out = out ? `${out}\n\n${steer}` : steer;
+      d.event({ type: 'control', action: 'delivered', count: notes.length, turn: st.turns + 1 });
+    }
+    if (taken.some((c) => c.kind === 'pause')) {
+      st.pendingPrompt = out;
+      st.pendingKind = nextKind as FreebuffTaskState['pendingKind'];
+      st.submission = { phase: 'prepared', turn: st.turns + 1 };
+      throw new PauseRequested(`En pause avant le tour ${st.turns + 1}, rien n’a été envoyé. « Reprendre » envoie le message préparé ; « Envoyer une consigne » le complète.`);
+    }
+    return out;
+  };
 
   try {
     restorePendingModel(worker.marker);
@@ -163,6 +187,8 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
     const efforts = Object.fromEntries(Object.entries(plan.efforts).map(([id, p]) => [id, p.effort]));
     model = applySettings(fb.home, { model: wantedModel, efforts }, worker.marker);
 
+    // Pause demandée pendant l'attente du terminal : on s'arrête avant d'ouvrir une session.
+    if (d.controls?.peek().some((c) => c.kind === 'pause')) beforeSend(st.pendingPrompt ?? '', st.pendingKind ?? 'brief');
     d.event({ type: 'freebuff', message: `Lancement de Freebuff ${bin.version}${st.chatId ? ` (reprise de la conversation ${st.chatId})` : ''}…` });
     session = await FreebuffSession.open({
       fb,
@@ -193,6 +219,8 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
     let prompt = st.pendingPrompt ?? '';
     let kind: string = st.pendingKind ?? 'brief';
     for (;;) {
+      prompt = beforeSend(prompt, kind);
+      if (!prompt.trim()) break;
       // Fenêtre de session : on coupe à la frontière ; si elle se termine dans la minute, on attend la suivante.
       let status = ledger.status();
       if (status.active && status.remainingMs < 60_000) {
@@ -358,6 +386,12 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
         final = { status: 'blocked', reason: 'Vérification et corrections suspendues. Examine les alertes avant de reprendre.' };
         break;
       }
+      // Consigne arrivée pendant le tour : elle part au tour suivant, la vérification attend la fin de ce tour.
+      if (pendingSteer()) {
+        prompt = '';
+        kind = 'steer';
+        continue;
+      }
       if (!task.verify || readonly) break;
 
       attempt++;
@@ -375,14 +409,16 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
         final = { status: 'blocked', reason: 'Changement pendant la vérification. Examiner les alertes avant reprise.' };
         break;
       }
-      if (v.result.passed || attempt >= maxAttempts) break;
-      prompt = freebuffFixMessage(task.verify, v.result.exitCode, v.output, attempt, maxAttempts);
-      kind = 'fix';
+      const steer = pendingSteer();
+      if (!steer && (v.result.passed || attempt >= maxAttempts)) break;
+      prompt = v.result.passed ? '' : freebuffFixMessage(task.verify, v.result.exitCode, v.output, attempt, maxAttempts);
+      kind = v.result.passed ? 'steer' : 'fix';
       task.status = 'running';
       d.update(task);
     }
   } catch (err) {
     if (signal.aborted) final = { status: 'cancelled', reason: 'Annulée' };
+    else if (err instanceof PauseRequested) final = { status: 'paused', reason: err.message };
     else if (err instanceof FreebuffBlocked || err instanceof FreebuffUnavailable || err instanceof QuotaExhausted) {
       if (err instanceof FreebuffBlocked) st.blockKind = err.kind;
       final = { status: 'blocked', reason: err.message };

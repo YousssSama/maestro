@@ -7,7 +7,7 @@ import type { ChatMessage, Usage } from './provider.js';
 import type { TaskMode } from './tools.js';
 import type { WorktreeInfo } from './worktree.js';
 
-export type TaskStatus = 'queued' | 'running' | 'verifying' | 'done' | 'failed' | 'blocked' | 'cancelled' | 'interrupted';
+export type TaskStatus = 'queued' | 'running' | 'verifying' | 'done' | 'failed' | 'blocked' | 'cancelled' | 'interrupted' | 'paused';
 
 export const ACTIVE_STATUSES: ReadonlySet<TaskStatus> = new Set(['queued', 'running', 'verifying']);
 
@@ -38,7 +38,7 @@ export interface FreebuffTaskState {
   credits: number;
   /** Message du prochain tour (brief, ou suivi de task_continue). */
   pendingPrompt?: string;
-  pendingKind?: 'brief' | 'followup';
+  pendingKind?: 'brief' | 'followup' | 'fix' | 'steer';
 }
 
 export interface Task {
@@ -91,6 +91,15 @@ export interface Task {
 
 export type RequestOrigin = 'cli' | 'mcp' | 'dashboard' | 'local';
 export type Actor = RequestOrigin | 'maestro' | 'worker' | 'unknown';
+
+/** Demande de pilotage d'une tâche active : pause avant le prochain envoi au worker, ou consigne à lui transmettre. */
+export interface ControlRequest {
+  id: string;
+  kind: 'pause' | 'message';
+  text?: string;
+  actor: RequestOrigin;
+  at: string;
+}
 
 export interface StoredEvent {
   eventId?: string;
@@ -247,6 +256,48 @@ export class TaskStore {
 
   clearCancel(id: string): void {
     fs.rmSync(path.join(this.dir(id), 'cancel.request'), { force: true });
+  }
+
+  /**
+   * Pilotage inter-processus (tableau de bord, CLI ou client MCP vers le processus qui exécute la tâche) :
+   * un fichier par demande, écrit atomiquement, lu aux points d'arrêt du worker.
+   */
+  requestControl(id: string, kind: ControlRequest['kind'], actor: RequestOrigin, text?: string): ControlRequest {
+    const dir = path.join(this.dir(id), 'control');
+    fs.mkdirSync(dir, { recursive: true });
+    const at = new Date().toISOString();
+    const request: ControlRequest = { id: at.replace(/[:.]/g, '-') + '-' + randomBytes(3).toString('hex'), kind, actor, at, ...(text ? { text } : {}) };
+    writeAtomic(path.join(dir, request.id + '.json'), JSON.stringify(request));
+    return request;
+  }
+
+  pendingControls(id: string): ControlRequest[] {
+    const dir = path.join(this.dir(id), 'control');
+    let names: string[] = [];
+    try {
+      names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort();
+    } catch {
+      return [];
+    }
+    return names.flatMap((n) => {
+      const r = readJson<ControlRequest>(path.join(dir, n));
+      return r && (r.kind === 'pause' || r.kind === 'message') ? [r] : [];
+    });
+  }
+
+  /** Retire une demande précise ; faux si elle avait déjà été prise. */
+  removeControl(id: string, requestId: string): boolean {
+    const file = path.join(this.dir(id), 'control', requestId + '.json');
+    if (!/^[\w-]+$/.test(requestId) || !fs.existsSync(file)) return false;
+    fs.rmSync(file, { force: true });
+    return true;
+  }
+
+  /** Retire et renvoie les demandes en attente, dans l'ordre d'arrivée. */
+  takeControls(id: string): ControlRequest[] {
+    const requests = this.pendingControls(id);
+    for (const r of requests) fs.rmSync(path.join(this.dir(id), 'control', r.id + '.json'), { force: true });
+    return requests;
   }
 
   /** Marque comme interrompues les tâches actives dont le processus propriétaire est mort. */
