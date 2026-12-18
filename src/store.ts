@@ -74,6 +74,8 @@ export interface Task {
   reasoning?: string;
   /** Alertes de sécurité : écritures hors dossier, commandes normalement interdites, fichiers non annulables. */
   warnings?: string[];
+  /** Incident observé indépendamment du statut technique du worker. */
+  reviewRequired?: boolean;
   /** Tâche isolée dans un worktree git jetable. */
   worktree?: WorktreeInfo;
 }

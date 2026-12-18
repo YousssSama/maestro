@@ -47,7 +47,7 @@ export function headline(t: Task): string {
   if (t.provider === 'freebuff') {
     const fb = t.freebuff;
     const lat = fb?.latenciesMs.length ? ` · latence moy. ${fmtDuration(Math.round(avg(fb.latenciesMs)))} (max ${fmtDuration(Math.max(...fb.latenciesMs))})` : '';
-    return `[maestro] ${t.id} — ${statusLabel(t.status)} · freebuff ${fb?.model ?? t.model}${fb?.effort ? ` (réflexion ${fb.effort})` : ''}${t.mode === 'readonly' ? ' · lecture seule' : ''} · ${fb?.turns ?? 0} tour(s)${lat} · ${t.steps} étapes · ${fmtDuration(elapsed(t))} · $0`;
+    return `[maestro] ${t.id} — ${statusLabel(t.status)}${t.reviewRequired ? ' · REVUE REQUISE' : ''} · freebuff ${fb?.model ?? t.model}${fb?.effort ? ` (réflexion ${fb.effort})` : ''}${t.mode === 'readonly' ? ' · lecture seule' : ''} · ${fb?.turns ?? 0} tour(s)${lat} · ${t.steps} étapes · ${fmtDuration(elapsed(t))}`;
   }
   const tokens = t.usage.promptTokens + t.usage.completionTokens;
   return `[maestro] ${t.id} — ${statusLabel(t.status)} · ${t.mode === 'readonly' ? 'lecture seule · ' : ''}${t.steps} étapes · ${fmtDuration(elapsed(t))} · ${fmtTokens(tokens)} tokens · ≈${fmtCost(t.usage.costUsd)} · ${t.model}`;

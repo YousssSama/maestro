@@ -110,6 +110,7 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
           provider: t.provider,
           turns: t.freebuff?.turns ?? 0,
           warnings: t.warnings?.length ?? 0,
+          reviewRequired: t.reviewRequired ?? false,
           workspace: t.workspace,
           model: t.model,
           createdAt: t.createdAt,

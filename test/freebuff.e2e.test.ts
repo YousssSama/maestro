@@ -208,12 +208,14 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     const target = path.join(outside, 'evil.txt').replace(/\\/g, '/');
     const t = await run({ task: `@write ${target} pwned`, workspace: ws });
     expect(t.status).toBe('done');
+    expect(t.reviewRequired).toBe(true);
     expect(t.warnings?.some((w) => w.startsWith('Écriture HORS du dossier'))).toBe(true);
     expect(t.warnings?.some((w) => w.startsWith('Fichier modifié hors du dossier'))).toBe(true);
   });
 
   it('commande normalement interdite lancée par Freebuff : alerte', async () => {
     const t = await run({ task: '@run git push origin main', workspace: ws });
+    expect(t.reviewRequired).toBe(true);
     expect(t.warnings?.some((w) => w.includes('git push'))).toBe(true);
   });
 
@@ -275,6 +277,13 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     setup({ allowUntestedVersion: true });
     const t = manager.start({ task: '@write ok.txt ok', workspace: ws });
     return manager.wait(t.id, 60_000).then((d) => expect(d.status).toBe('done'));
+  });
+
+  it('une alerte sur une configuration exécutable suspend la vérification et les corrections', async () => {
+    const t = await run({ task: '@write .mcp.json {}', workspace: ws, verify: node('process.exit(1)') });
+    expect(t.status).toBe('blocked');
+    expect(t.verifyResult).toBeUndefined();
+    expect(t.freebuff?.turns).toBe(1);
   });
 
   it('lecture seule non respectée : alerte et revert possible', async () => {

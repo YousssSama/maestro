@@ -213,6 +213,7 @@
   const ago = (iso) => { const d = (Date.now() - Date.parse(iso)) / 1000; if (d < 60) return "à l'instant"; if (d < 3600) return Math.floor(d / 60) + ' min'; if (d < 86400) return Math.floor(d / 3600) + ' h'; return new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }); };
   const base = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || p;
   const elapsed = (t) => Math.max(0, (t.endedAt ? Date.parse(t.endedAt) : Date.now()) - Date.parse(t.startedAt || t.createdAt));
+  const taskBadge = (t) => t.reviewRequired ? (t.status === 'done' ? '' : badge(t.status)) + '<span class="badge s-blocked">Revue requise</span>' : badge(t.status);
   const badge = (s) => `<span class="badge s-${esc(s)}">${esc(LABEL[s] || s)}</span>`;
 
   async function getJSON(url) { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); }
@@ -293,8 +294,8 @@
 
   function matches(t) {
     if (state.filter === 'active' && !ACTIVE.has(t.status)) return false;
-    if (state.filter === 'done' && t.status !== 'done') return false;
-    if (state.filter === 'issues' && !['failed', 'blocked', 'interrupted', 'cancelled'].includes(t.status)) return false;
+    if (state.filter === 'done' && (t.status !== 'done' || t.reviewRequired)) return false;
+    if (state.filter === 'issues' && !t.reviewRequired && !['failed', 'blocked', 'interrupted', 'cancelled'].includes(t.status)) return false;
     if (state.q) { const q = state.q.toLowerCase(); return (t.title + ' ' + t.workspace + ' ' + t.id).toLowerCase().includes(q); }
     return true;
   }
@@ -302,7 +303,7 @@
   function renderStats() {
     const ts = state.tasks;
     const finished = ts.filter((t) => !ACTIVE.has(t.status));
-    const ok = finished.filter((t) => t.status === 'done').length;
+    const ok = finished.filter((t) => t.status === 'done' && !t.reviewRequired).length;
     $('#stActive').textContent = ts.filter((t) => ACTIVE.has(t.status)).length;
     $('#stTotal').textContent = ts.length;
     $('#stRate').textContent = finished.length ? Math.round((ok / finished.length) * 100) + ' %' : '–';
@@ -316,7 +317,7 @@
     if (!items.length) { el.innerHTML = `<div class="empty">${state.tasks.length ? 'Aucune tâche pour ce filtre.' : 'Aucune tâche pour le moment.'}</div>`; return; }
     el.innerHTML = items.map((t) => `
       <button class="item" data-id="${esc(t.id)}" aria-current="${t.id === state.selected}">
-        <div class="row"><span class="title">${esc(t.title)}</span>${badge(t.status)}</div>
+        <div class="row"><span class="title">${esc(t.title)}</span>${taskBadge(t)}</div>
         <div class="meta">${t.provider === 'freebuff' ? '<span class="fbtag">FREEBUFF</span>' : ''}<span>${esc(base(t.workspace))}</span><span>${t.provider === 'freebuff' ? t.turns + ' tour(s)' : t.steps + ' ét.'}</span>${t.mode === 'code' || t.files ? `<span>${t.files} fich.</span>` : '<span>lecture</span>'}${t.warnings ? `<span title="alertes">⚠ ${t.warnings}</span>` : ''}${t.provider === 'freebuff' ? '' : `<span>${fmtCost(t.usage.costUsd)}</span>`}<span>${ago(t.createdAt)}</span></div>
       </button>`).join('');
   }
@@ -413,7 +414,7 @@
     const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
     const prevTop = scroller.scrollTop;
     el.innerHTML = `<div class="wrap">
-      <div class="head"><div style="flex:1;min-width:0"><h2>${esc(t.title)}</h2><div class="sub">${esc(t.id)} · ${esc(t.workspace)}</div></div>${badge(t.status)}${active ? '<button class="btn" id="cancel">Annuler</button>' : ''}</div>
+      <div class="head"><div style="flex:1;min-width:0"><h2>${esc(t.title)}</h2><div class="sub">${esc(t.id)} · ${esc(t.workspace)}</div></div>${taskBadge(t)}${active ? '<button class="btn" id="cancel">Annuler</button>' : ''}</div>
       ${t.reason && !active ? `<div class="reason ${t.status === 'failed' ? 'err' : ''}">${esc(t.reason)}</div>` : ''}
       ${t.warnings && t.warnings.length ? `<div class="warnbox"><b>⚠ Alertes de sécurité (${t.warnings.length})</b><ul style="margin:0;padding-left:18px">${t.warnings.map((w) => '<li>' + esc(w) + '</li>').join('')}</ul></div>` : ''}
       ${t.worktree ? `<div class="reason">Worktree jetable : <span class="m">${esc(t.worktree.root)}</span> · base ${esc(t.worktree.head.slice(0, 10))}${t.worktree.dirtySource ? ' · ⚠ modifications non commitées absentes' : ''}</div>` : ''}

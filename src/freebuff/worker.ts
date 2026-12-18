@@ -232,10 +232,13 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
       if (result.status !== 'completed') await session.close();
       // Bilan du tour
       const delta = snapshot.afterTurn();
+      let needsReview = false;
       for (const c of sentinelChanges(sentinel, sentinelSnapshot(ws.root))) {
+        needsReview = true;
         warn(`Configuration exécutable ${c.kind} pendant le tour : ${c.path} (peut lancer du code au prochain démarrage d'un outil — à vérifier)`);
       }
       for (const rel of delta.changed.filter(isSensitiveWorkspacePath)) {
+        needsReview = true;
         warn(`Configuration d'agent ou d'automatisation modifiée dans le dossier : ${rel} (hooks, serveurs MCP, CI — relis-la avant de lancer un outil)`);
       }
       // Si l’écran a bloqué le collage, la reprise doit encore transmettre le brief initial.
@@ -254,10 +257,16 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
           task.summary = redactSecrets(digest.text);
           d.event({ type: 'assistant', text: clipOutput(task.summary, 2000) });
         }
-        for (const p of outsideToolWrites(writtenPaths(digest.tools), ws.root)) warn(`Écriture HORS du dossier par Freebuff : ${p}`);
+        for (const p of outsideToolWrites(writtenPaths(digest.tools), ws.root)) {
+          needsReview = true;
+          warn(`Écriture HORS du dossier par Freebuff : ${p}`);
+        }
         for (const c of commands(digest.tools)) {
           const why = checkCommand(c, cfg.blockedCommands);
-          if (why) warn(`Commande normalement interdite exécutée par Freebuff : \`${clipOutput(c, 200)}\` (${why})`);
+          if (why) {
+            needsReview = true;
+            warn(`Commande normalement interdite exécutée par Freebuff : \`${short(c, 200)}\` (${why})`);
+          }
         }
       }
       if (fb.perimeterScan) {
@@ -268,6 +277,11 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
       }
       if (delta.uncaptured.length) task.otherChanges = [...new Set([...task.otherChanges, ...delta.uncaptured])].sort().slice(0, 100);
       task.files = journal.changes();
+      if (task.files.some((f) => f.secret)) {
+        needsReview = true;
+        warn('Fichier sensible modifié. Contenu masqué, original non enregistré sur disque.');
+      }
+      if (needsReview) task.reviewRequired = true;
       task.warnings = [...warnings];
       d.update(task);
       d.event({
@@ -288,6 +302,10 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
         break;
       }
       st.pendingPrompt = undefined;
+      if (needsReview && task.verify) {
+        final = { status: 'blocked', reason: 'Vérification et corrections suspendues. Examine les alertes avant de reprendre.' };
+        break;
+      }
       if (!task.verify || task.mode === 'readonly') break;
 
       attempt++;
