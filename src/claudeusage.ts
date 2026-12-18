@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -18,6 +19,7 @@ export interface ClaudeUsage {
   /** Relevé (ISO 8601). */
   updatedAt: string;
   model?: string;
+  counters?: { session: string; input: number; output: number };
   fiveHour?: UsageWindow;
   sevenDay?: UsageWindow;
   spendLimit?: UsageWindow & { usedUsd?: number; limitUsd?: number };
@@ -52,11 +54,20 @@ export function parseStatusInput(input: unknown, now = Date.now()): ClaudeUsage 
   const j = input as Record<string, unknown>;
   const rl = (j.rate_limits && typeof j.rate_limits === 'object' ? j.rate_limits : {}) as Record<string, unknown>;
   const model = (j.model as { display_name?: unknown } | undefined)?.display_name;
+  const window = j.context_window as Record<string, unknown> | undefined;
+  const inputTokens = window?.total_input_tokens;
+  const outputTokens = window?.total_output_tokens;
+  const counters = typeof j.session_id === 'string' && j.session_id &&
+    typeof inputTokens === 'number' && Number.isSafeInteger(inputTokens) && inputTokens >= 0 &&
+    typeof outputTokens === 'number' && Number.isSafeInteger(outputTokens) && outputTokens >= 0
+    ? { session: createHash('sha256').update(j.session_id).digest('hex'), input: inputTokens, output: outputTokens }
+    : undefined;
   const fiveHour = toWindow(rl.five_hour);
   const sevenDay = toWindow(rl.seven_day);
   const spend = toWindow(rl.spend_limit);
   const s = rl.spend_limit as { used_usd?: unknown; limit_usd?: unknown } | undefined;
   return {
+    counters,
     updatedAt: new Date(now).toISOString(),
     model: typeof model === 'string' ? model : undefined,
     fiveHour,

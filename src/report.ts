@@ -54,12 +54,31 @@ export function headline(t: Task): string {
 }
 
 /** Rapport compact destiné à l'orchestrateur : l'essentiel pour décider sans relire tout le diff. */
-export function formatReport(t: Task, opts: { hint?: boolean; session?: string } = {}): string {
+export function formatReport(t: Task, opts: { hint?: boolean; session?: string; compact?: boolean } = {}): string {
+  if (opts.compact) {
+    const cap = (s: string, n: number) => s.length > n ? s.slice(0, n) + '…' : s;
+    const lines = [headline(t)];
+    if (t.reason) lines.push(cap(t.reason, 360));
+    if (t.reviewRequired) lines.push('REVUE REQUISE');
+    if (t.warnings?.length) lines.push('Alertes (' + t.warnings.length + ') ' + cap(t.warnings.slice(0, 3).join(' · '), 560));
+    if (t.worktree) lines.push('Worktree ' + t.worktree.root + (t.worktree.dirtySource ? ' · source modifiée' : ''));
+    if (t.mode === 'code') {
+      const v = t.verifyResult;
+      lines.push('Vérification ' + (v ? (v.passed ? 'OK' : 'échec') + ' · essai ' + v.attempt : 'non effectuée'));
+      if (v && !v.passed) lines.push(redactSecrets(v.outputTail.slice(-360)));
+      lines.push(t.files.length + ' fichier(s) · ' + cap(t.files.slice(0, 6).map((f) => f.path).join(', '), 320));
+      if (t.otherChanges.length) lines.push('Hors journal ' + t.otherChanges.length);
+    }
+    if (t.summary) lines.push(cap(redactSecrets(t.summary), t.alternatives ? 1800 : 650));
+    lines.push('Détail via task_wait avec detail="full".');
+    return lines.join('\n');
+  }
   const lines: string[] = [headline(t), `Titre : ${t.title}`, `Dossier : ${t.workspace}`];
   if (t.worktree) {
     lines.push(`Worktree jetable : ${t.worktree.root} · base ${t.worktree.head.slice(0, 10)} · source ${t.worktree.source}`);
     if (t.worktree.dirtySource) lines.push("  ⚠ Le dossier d'origine avait des modifications non commitées : elles ne sont pas dans le worktree.");
   }
+  if (t.audit) lines.push('Contrôle indépendant · ' + t.audit.changed + ' changement(s)' + (t.audit.incomplete ? ' · incomplet' : ''));
   if (opts.session && t.provider === 'freebuff') lines.push(opts.session);
   if (t.reason && !ACTIVE_STATUSES.has(t.status)) lines.push(`Raison : ${t.reason}`);
   if (t.warnings?.length) {

@@ -4,6 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { batchTasks, launchBatch, readBatch } from './batch.js';
+import { delegationPolicy } from './strategy.js';
 import { capabilities } from './capabilities.js';
 import { type MaestroConfig, PROVIDER_CHOICES } from './config.js';
 import { REASONING_CHOICES } from './freebuff/reasoning.js';
@@ -64,7 +65,16 @@ export async function runMcpServer(cfg: MaestroConfig): Promise<void> {
     const u = readClaudeUsage(cfg.home);
     return u?.limitsAvailable ? `\n${describeClaudeUsage(u)}` : '';
   };
-  const report = (t: Task, opts: { hint?: boolean } = {}) => `${formatReport(t, { ...opts, session: describeLedger(ledgerFor(cfg, t.freebuff?.workerId).status()) })}${claudeLine()}`;
+  const report = (t: Task, opts: { hint?: boolean; detail?: 'full' | 'compact' } = {}) => {
+    const policy = delegationPolicy(readClaudeUsage(cfg.home));
+    const full = redactSecrets(formatReport(t, { ...opts, session: describeLedger(ledgerFor(cfg, t.freebuff?.workerId).status()) }) + claudeLine());
+    const compact = opts.detail ? opts.detail === 'compact' : policy.compact;
+    if (!compact) return full;
+    const short = redactSecrets(formatReport(t, { compact: true }) + claudeLine());
+    const sent = short.length < full.length ? short : full;
+    store.appendEvent(t.id, { type: 'report_size', fullChars: full.length, sentChars: sent.length, avoidedChars: full.length - sent.length });
+    return sent;
+  };
   let dashboardUrl: string | null = null;
   if (cfg.dashboard.enabled) {
     dashboardUrl = await startDashboard({ cfg, store, manager, port: cfg.dashboard.port, quiet: true }).catch(() => null);
@@ -181,6 +191,7 @@ Consulte maestro_capabilities pour choisir les paramètres. Les écritures dans 
       description: "Attend la fin d'une tâche maestro (jusqu'à wait_seconds) puis renvoie son rapport. Avec wait_seconds=0, renvoie l'état courant immédiatement.",
       inputSchema: {
         task_id: z.string().describe('Identifiant de la tâche (ou ses derniers caractères).'),
+        detail: z.enum(['full', 'compact']).optional().describe('Format du rapport. Automatique selon le quota Claude par défaut.'),
         wait_seconds: waitSchema,
       },
     },
@@ -189,7 +200,7 @@ Consulte maestro_capabilities pour choisir les paramètres. Les écritures dans 
         const t = manager.get(args.task_id);
         if (!t) return text(`Tâche introuvable : ${args.task_id}`, true);
         const final = await manager.wait(t.id, (args.wait_seconds ?? 240) * 1000, progressReporter(extra as Extra));
-        return text(report(final));
+        return text(report(final, { detail: args.detail }));
       } catch (err) {
         return fail(err);
       }

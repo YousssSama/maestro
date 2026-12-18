@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchBatch, readBatch } from './batch.js';
+import { measure } from './measure.js';
 import { capabilities } from './capabilities.js';
 import { configTemplate, loadConfig, maskKey, type MaestroConfig } from './config.js';
 import { startDashboard } from './dashboard.js';
@@ -45,6 +46,7 @@ Commandes principales
   batch <lot.json>            Exécuter un graphe de tâches et afficher le bilan JSON
   batch-status <id>           Consulter un lot sans le relancer
   resume <id>                 Reprendre au dernier point enregistré
+  measure <nom> direct|delegated start|stop    Comparer les compteurs Claude
   status                      Workers, sessions et tâches récentes
   freebuff login <n>          Connexion interactive du profil n
   freebuff unblock <n>        Remettre un profil en service après intervention
@@ -404,6 +406,10 @@ async function main(): Promise<number> {
   }
 
   if (cmd === 'install-skill') return installSkill();
+  if (cmd === 'measure') {
+    process.stdout.write(JSON.stringify(measure(cfg.home, ...p.positional)) + '\n');
+    return 0;
+  }
   if (cmd === 'doctor') return doctor(cfg);
   if (cmd === 'freebuff') return freebuffCommand(cfg, p.positional.shift(), p.positional.shift());
 

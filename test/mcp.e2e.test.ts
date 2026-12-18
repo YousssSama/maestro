@@ -91,6 +91,11 @@ describe('Serveur MCP (processus réel, transport stdio)', () => {
     expect(report).toContain('Vérification');
     const id = /\[maestro\] (\S+)/.exec(report)![1]!;
 
+    const short = textOf(await client.callTool({ name: 'task_wait', arguments: { task_id: id, detail: 'compact' } }));
+    expect(short).toContain('Vérification');
+    expect(short.length).toBeLessThan(report.length);
+    expect(fs.readFileSync(path.join(home, 'tasks', id, 'events.jsonl'), 'utf8')).toContain('avoidedChars');
+
     const diff = textOf(await client.callTool({ name: 'task_diff', arguments: { task_id: id } }));
     expect(diff).toContain('+bonjour');
 

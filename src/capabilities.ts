@@ -29,7 +29,7 @@ export function capabilities(cfg: MaestroConfig, manager?: TaskManager) {
     remoteAvailabilityChecked: false,
     automaticProviderFallback: false,
     modes: ['code', 'readonly'],
-    delegation: { ...delegationPolicy(readClaudeUsage(cfg.home)), architectureOptions: [2, 3, 4] },
+    delegation: { ...delegationPolicy(readClaudeUsage(cfg.home)), architectureOptions: [2, 3, 4], reports: ['full', 'compact'], tokenComparison: 'paired-local-trials' },
     features: {
       background: true, continuation: true, resume: 'checkpoint-or-local-review', diff: true, revert: 'journal', revertPreview: true, gitWorktree: true,
       changeAudit: 'sha256-bounded', reviewTestChanges: true, verify: 'optional-code-only', writersPerWorkspace: 1, osSandbox: false,

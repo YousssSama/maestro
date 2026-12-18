@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { describeClaudeUsage, fmtReset, parseStatusInput, readClaudeUsage, saveClaudeUsage, STALE_MS, usageFile } from '../src/claudeusage.js';
+import { measure } from '../src/measure.js';
 import { startDashboard } from '../src/dashboard.js';
 import { TaskStore } from '../src/store.js';
 import { makeConfig, tmpDir } from './helpers.js';
@@ -49,6 +50,24 @@ describe('limites Claude (barre d’état de Claude Code)', () => {
     expect(describeClaudeUsage(null)).toMatch(/pas encore de relevé/);
     expect(parseStatusInput('x')).toBeNull();
     expect(fmtReset(undefined)).toBe('');
+  });
+
+  it('mesure deux essais sans extrapoler des pourcentages ni mélanger les sessions', () => {
+    const home = tmpDir('comparison');
+    const set = (id: string, n: number, time: number) => saveClaudeUsage(home, parseStatusInput(sample({
+      session_id: id, context_window: { total_input_tokens: n, total_output_tokens: n },
+    }), Date.now() - 10000 + time)!);
+    expect(() => measure(home, 'chrono', 'direct', 'start')).toThrow(/indisponible/);
+    set('a', 100, 0);
+    measure(home, 'chrono', 'direct', 'start');
+    set('b', 500, 1000);
+    expect(() => measure(home, 'chrono', 'direct', 'stop')).toThrow(/incompatibles/);
+    set('a', 500, 2000);
+    expect(measure(home, 'chrono', 'direct', 'stop').difference).toBeNull();
+    set('b', 200, 3000);
+    measure(home, 'chrono', 'delegated', 'start');
+    set('b', 300, 4000);
+    expect(measure(home, 'chrono', 'delegated', 'stop')).toMatchObject({ difference: 600, direct: 800, delegated: 200 });
   });
 
   it('dist/statusline.js : enregistre le relevé et affiche une ligne, sans jamais échouer', () => {

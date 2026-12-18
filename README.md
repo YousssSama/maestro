@@ -275,6 +275,30 @@ l'existence de `credentials.json` (le jeton n'est jamais lu), `projects/<dossier
 le niveau de réflexion et, si tu imposes un modèle, `freebuffModel` ; tout est restauré à la fin de la
 tâche (même après un arrêt brutal).
 
+### Mesurer la consommation d’Opus
+
+Les rapports MCP se raccourcissent à partir de 75 % de quota utilisé sur une fenêtre récente.
+`task_wait` accepte `detail: "full"` ou `"compact"`. L’événement `report_size` mesure la différence
+de longueur entre le rapport détaillé et celui envoyé. Une longueur de texte ne permet pas de
+déduire la facture ni le nombre exact de tokens.
+
+Si la barre d’état fournit la session et les compteurs cumulés d’entrée et de sortie, encadre
+deux essais comparables avec les commandes suivantes. Utilise le même modèle, le même objectif,
+un état initial équivalent et une session dédiée par essai. Attends l’actualisation après chaque essai.
+
+```sh
+maestro measure chrono direct start
+# Réaliser l’essai avec Claude seul
+maestro measure chrono direct stop
+maestro measure chrono delegated start
+# Refaire l’essai avec délégation
+maestro measure chrono delegated stop
+```
+
+`difference` donne les tokens Claude observés en direct moins ceux observés en délégation.
+La mesure inclut toute activité de la session sur l’intervalle. Elle exclut les tokens du worker
+et ne prouve pas une économie pour d’autres tâches. Sans les deux relevés, aucun gain n’est annoncé.
+
 ### Lots de tâches
 
 `maestro batch lot.json` résout les chemins depuis le dossier du fichier. En MCP, passe
