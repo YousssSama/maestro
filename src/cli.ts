@@ -86,7 +86,7 @@ function parseArgs(argv: string[]): Parsed {
   const positional: string[] = [];
   const flags: Record<string, string | boolean> = {};
   const short: Record<string, string> = { w: 'workspace', h: 'help', v: 'version' };
-  const booleans = new Set(['readonly', 'force', 'help', 'version', 'no-dashboard', 'worktree', 'dry-run']);
+  const booleans = new Set(['readonly', 'force', 'help', 'version', 'no-dashboard', 'worktree', 'dry-run', 'reviewed']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === '--') {
@@ -501,7 +501,7 @@ async function main(): Promise<number> {
     }
     case 'continue': {
       const message = p.positional.join(' ').trim();
-      const t = manager.continue(id, message, { verify: flagStr(p, 'verify'), reasoning: flagStr(p, 'reasoning') });
+      const t = manager.continue(id, message, { reviewed: p.flags.reviewed === true, verify: flagStr(p, 'verify'), reasoning: flagStr(p, 'reasoning') });
       process.stdout.write(`${bold(`Relance de ${t.id}`)} (passe ${t.runs})\n`);
       return follow(manager, store, t.id);
     }

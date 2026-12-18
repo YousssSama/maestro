@@ -159,6 +159,15 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(workers(cfg)[0]!.paused).toBe(false);
   }, 45_000);
 
+  it('détecte le remplacement de la commande de test avant exécution', async () => {
+    fs.writeFileSync(path.join(ws, 'package.json'), '{"scripts":{"test":"node test.js"}}');
+    const t = await run({ task: '@write package.json {}', workspace: ws, verify: 'node -v' });
+    expect(t.status).toBe('blocked');
+    expect(t.audit?.suspicious).toEqual(['package.json']);
+    expect(t.freebuff?.turns).toBe(1);
+    expect(t.verifyResult).toBeUndefined();
+  });
+
   it('jeton absent : refus immédiat, sans lancer Freebuff', () => {
     fs.rmSync(path.join(fbHome, 'credentials.json'));
     expect(() => manager.start({ task: '@write x.txt x', workspace: ws })).toThrow(/pas connecté/);

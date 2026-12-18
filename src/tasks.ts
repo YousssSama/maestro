@@ -15,6 +15,7 @@ import { emptyFreebuffState, runFreebuffRun } from './freebuff/worker.js';
 import { gitDelta, gitSnapshot } from './gitdelta.js';
 import { tryAcquireFreebuff } from './freebuff/lock.js';
 import { recoverAnswer } from './recovery.js';
+import { ChangeAudit } from './changeaudit.js';
 import { Journal } from './journal.js';
 import { checkCommand } from './policy.js';
 import { buildBrief, systemPrompt, verifyFailedMessage } from './prompts.js';
@@ -251,11 +252,11 @@ export class TaskManager extends EventEmitter {
     });
   }
 
-  continue(id: string, message: string, opts: { verify?: string | null; maxSteps?: number; reasoning?: string } = {}): Task {
+  continue(id: string, message: string, opts: { verify?: string | null; maxSteps?: number; reasoning?: string; reviewed?: boolean } = {}): Task {
     return this.transition(id, () => this.continueLocked(id, message, opts));
   }
 
-  private continueLocked(id: string, message: string, opts: { verify?: string | null; maxSteps?: number; reasoning?: string } = {}): Task {
+  private continueLocked(id: string, message: string, opts: { verify?: string | null; maxSteps?: number; reasoning?: string; reviewed?: boolean } = {}): Task {
     const reasoning = opts.reasoning?.trim().toLowerCase();
     if (reasoning && !isReasoningChoice(reasoning)) {
       throw new TaskInputError(`Niveau de réflexion inconnu : "${opts.reasoning}" (attendu : ${REASONING_CHOICES.join(', ')}).`);
@@ -268,6 +269,11 @@ export class TaskManager extends EventEmitter {
     else this.assertProviderReady(providerFor(this.cfg, task.provider));
     task.verify = this.checkVerification(task.mode, opts.verify === undefined ? task.verify : opts.verify);
     this.assertNoDrift(task);
+    if (task.reviewRequired && !opts.reviewed) throw new TaskInputError('Revue requise avant la reprise. Confirme reviewed après examen du diff et des alertes.');
+    if (task.reviewRequired) {
+      task.reviewRequired = false;
+      this.event(task.id, { type: 'reviewed', message: 'Alertes examinées avant reprise.' });
+    }
     if (opts.maxSteps) task.maxSteps = Math.max(3, Math.min(300, opts.maxSteps));
     if (reasoning && task.provider === 'freebuff') task.reasoning = reasoning;
     task.status = 'queued';
@@ -636,6 +642,12 @@ export class TaskManager extends EventEmitter {
     const ws = Workspace.open(task.workspace);
     const journal = new Journal(this.store.dir(task.id), ws);
     const shell = detectShell(cfg.shell);
+    const audit = task.mode === 'code' ? await ChangeAudit.begin(ws, task) : null;
+    const inspect = async () => audit?.check(task, journal.paths(), (message) => {
+      if ((task.warnings ??= []).includes(message)) return;
+      task.warnings.push(message);
+      this.event(task.id, { type: 'warning', message });
+    });
     const client = new ChatClient(providerFor(cfg, task.provider), task.model);
     const tools = new ToolRuntime({
       ws,
@@ -693,7 +705,8 @@ export class TaskManager extends EventEmitter {
       });
       this.store.saveMessages(task.id, messages);
 
-      if (outcome.status !== 'finished' || !task.verify) break;
+      const review = await inspect();
+      if (outcome.status !== 'finished' || !task.verify || review) break;
 
       attempt++;
       task.status = 'verifying';
@@ -707,7 +720,7 @@ export class TaskManager extends EventEmitter {
         outcome = { ...outcome, status: 'cancelled', error: 'Annulée' };
         break;
       }
-      if (passed || attempt >= maxAttempts) break;
+      if (await inspect() || passed || attempt >= maxAttempts) break;
       if (task.maxSteps - stepsThisRun <= 0) break;
       messages.push({ role: 'user', content: verifyFailedMessage(task.verify, v.result.exitCode, v.output, attempt, maxAttempts) });
       task.status = 'running';
@@ -725,7 +738,10 @@ export class TaskManager extends EventEmitter {
     task.endedAt = new Date().toISOString();
     switch (outcome.status) {
       case 'finished':
-        if (task.verifyResult && !task.verifyResult.passed) {
+        if (task.reviewRequired && task.verify) {
+          task.status = 'blocked';
+          task.reason = 'Vérification et corrections suspendues. Examine les alertes avant de reprendre.';
+        } else if (task.verifyResult && !task.verifyResult.passed) {
           task.status = 'failed';
           task.reason = `Vérification toujours en échec après ${task.verifyResult.attempt} tentative(s)`;
         } else {

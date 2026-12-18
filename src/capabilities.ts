@@ -29,7 +29,7 @@ export function capabilities(cfg: MaestroConfig, manager?: TaskManager) {
     modes: ['code', 'readonly'],
     features: {
       background: true, continuation: true, resume: 'checkpoint-or-local-review', diff: true, revert: 'journal', revertPreview: true, gitWorktree: true,
-      verify: 'optional-code-only', writersPerWorkspace: 1, osSandbox: false,
+      changeAudit: 'sha256-bounded', reviewTestChanges: true, verify: 'optional-code-only', writersPerWorkspace: 1, osSandbox: false,
       batch: { maxTasks: 64, dependencies: true, verificationPerTask: true },
       nestedDelegation: false, tokenStreaming: false,
     },

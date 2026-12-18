@@ -42,6 +42,22 @@ describe('TaskManager — bout en bout avec un faux fournisseur', () => {
     expect(manager.list()).toHaveLength(2);
   });
 
+  it('suspend verify et les corrections si un test existant change malgré un résumé rassurant', async () => {
+    const { ws, manager, store } = await env((req) => turn(req) === 0
+      ? { tool_calls: [{ name: 'write_file', args: { path: 'sum.test.js', content: 'it.skip("ok", () => {});' } }] }
+      : { tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'Tous les tests passent.' } }] });
+    fs.writeFileSync(path.join(ws, 'sum.test.js'), 'it("ok", () => {});');
+    const t = manager.start({ task: 'corrige', workspace: ws, verify: 'node -v' });
+    const final = await manager.wait(t.id, 10000);
+    expect(final.status).toBe('blocked');
+    expect(final.audit?.suspicious).toEqual(['sum.test.js']);
+    expect(final.verifyResult).toBeUndefined();
+    expect(store.events(t.id).some((e) => e.type === 'verify_start')).toBe(false);
+    expect(() => manager.continue(t.id, 'retente')).toThrow(/Revue requise/);
+    const resumed = manager.continue(t.id, 'suite', { reviewed: true });
+    expect((await manager.wait(resumed.id, 10000)).verifyResult?.passed).toBe(true);
+  });
+
   it('recalcule les places API, le verrou et le plafond local sans ouvrir de session distante', async () => {
     const { ws, manager } = await env(() => ({ tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'OK' } }] }), { maxConcurrent: 1 });
     const cfg = manager.cfg;

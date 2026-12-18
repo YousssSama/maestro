@@ -431,6 +431,17 @@ Le parcours exclut les liens, Git, les fichiers ignorés et les noms sensibles r
 une alerte et empêche le succès de la tâche. Le worker API reçoit uniquement des outils de lecture.
 Maestro refuse `verify` en lecture seule, y compris à la reprise.
 
+**Contrôle indépendant.** En mode code, Maestro compare les empreintes SHA-256 avant et après
+le travail, y compris hors Git, et après la commande de vérification. Il signale les changements
+hors journal. La modification ou la suppression d’un test existant, certaines désactivations de
+tests et les changements de scripts ou de configurations reconnus suspendent la vérification
+et les corrections automatiques. Après examen, `task_continue` accepte `reviewed: true`
+(`maestro continue <id> "consigne" --reviewed`). Les alertes restent dans l’historique.
+
+Ce contrôle est heuristique. Il couvre jusqu’à 25 000 fichiers ordinaires, 5 Mio par fichier et
+256 Mio par passage, hors secrets, liens et chemins ignorés. Il ne garantit ni la qualité des tests
+ni l’innocuité des commandes déjà lancées par le worker.
+
 **Arrêt en cours de tour.** Maestro relève les processus enfants avant Échap, limite l’attente,
 puis tente d’arrêter l’arbre et les enfants encore visibles. Un processus qui s’est détaché
 avant le relevé peut échapper à cet arrêt. Le diff partiel est conservé.

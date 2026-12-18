@@ -216,6 +216,7 @@ Consulte maestro_capabilities pour choisir les paramètres. Les écritures dans 
         "Relance le MÊME worker avec ton retour de relecture (corrections précises, étape suivante, question à approfondir) : il garde son contexte (Freebuff : reprise de la conversation par --continue). La reprise est suspendue si des fichiers suivis ont été retouchés. Pour une tâche terminée, échouée, bloquée, annulée ou interrompue (ex. frontière de session Freebuff).",
       inputSchema: {
         task_id: z.string(),
+        reviewed: z.boolean().optional().describe('Confirmer uniquement après examen du diff et des alertes en cas de revue requise.'),
         message: z.string().min(1).describe('Consignes précises : quoi corriger, où, et le critère de réussite.'),
         verify: z.string().nullable().optional().describe('Remplace la commande de vérification (null pour la retirer).'),
         max_steps: z.number().int().min(3).max(300).optional(),
@@ -225,7 +226,7 @@ Consulte maestro_capabilities pour choisir les paramètres. Les écritures dans 
     },
     async (args, extra) => {
       try {
-        const t = manager.continue(args.task_id, args.message, { verify: args.verify, maxSteps: args.max_steps, reasoning: args.reasoning });
+        const t = manager.continue(args.task_id, args.message, { reviewed: args.reviewed, verify: args.verify, maxSteps: args.max_steps, reasoning: args.reasoning });
         const final = await manager.wait(t.id, (args.wait_seconds ?? 240) * 1000, progressReporter(extra as Extra));
         return text(report(final));
       } catch (err) {

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { MaestroConfig } from '../config.js';
 import { gitDelta, gitSnapshot } from '../gitdelta.js';
+import { ChangeAudit } from '../changeaudit.js';
 import { Journal } from '../journal.js';
 import { defaultPerimeter, outsideToolWrites, scanOutside } from '../perimeter.js';
 import { isSensitiveWorkspacePath, sentinelChanges, sentinelSnapshot } from '../sentinel.js';
@@ -126,6 +127,7 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
   const st = (task.freebuff ??= emptyFreebuffState());
   const readonly = task.mode === 'readonly';
   const journal = new Journal(journalDir, ws);
+  const audit = readonly ? null : await ChangeAudit.begin(ws, task);
   const snapshot = new TurnSnapshot(ws, journal);
   const shell = detectShell(cfg.shell);
   const ledger = ledgerFor(cfg, worker.id);
@@ -312,6 +314,7 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
         needsReview = true;
         warn('Fichier sensible modifié. Contenu masqué, original non enregistré sur disque.');
       }
+      if (await audit?.check(task, journal.paths(), warn)) needsReview = true;
       if (needsReview) task.reviewRequired = true;
       if (result.status === 'completed' && st.submission) {
         st.submission.phase = 'answered';
@@ -352,6 +355,10 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
       d.event({ type: 'verify_end', passed: v.result.passed, exitCode: v.result.exitCode, timedOut: v.result.timedOut, attempt, outputTail: clipOutput(v.result.outputTail, 1500) });
       if (v.cancelled) {
         final = { status: 'cancelled', reason: 'Annulée' };
+        break;
+      }
+      if (await audit?.check(task, journal.paths(), warn)) {
+        final = { status: 'blocked', reason: 'Changement pendant la vérification. Examiner les alertes avant reprise.' };
         break;
       }
       if (v.result.passed || attempt >= maxAttempts) break;

@@ -81,6 +81,7 @@ export interface Task {
   warnings?: string[];
   /** Incident observé indépendamment du statut technique du worker. */
   reviewRequired?: boolean;
+  audit?: { changed: number; suspicious: string[]; incomplete: boolean };
   /** Tâche isolée dans un worktree git jetable. */
   worktree?: WorktreeInfo;
 }
