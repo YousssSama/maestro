@@ -1,0 +1,229 @@
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { FileChange } from './journal.js';
+import type { ChatMessage, Usage } from './provider.js';
+import type { TaskMode } from './tools.js';
+import type { WorktreeInfo } from './worktree.js';
+
+export type TaskStatus = 'queued' | 'running' | 'verifying' | 'done' | 'failed' | 'blocked' | 'cancelled' | 'interrupted';
+
+export const ACTIVE_STATUSES: ReadonlySet<TaskStatus> = new Set(['queued', 'running', 'verifying']);
+
+export interface VerifyResult {
+  command: string;
+  exitCode: number | null;
+  passed: boolean;
+  timedOut: boolean;
+  attempt: number;
+  durationMs: number;
+  outputTail: string;
+}
+
+/** État propre au worker Freebuff. */
+export interface FreebuffTaskState {
+  /** Conversation Freebuff (reprise par freebuff --continue <chatId>). */
+  chatId?: string;
+  version?: string;
+  /** Modèle réellement affiché par Freebuff. */
+  model?: string;
+  turns: number;
+  latenciesMs: number[];
+  credits: number;
+  /** Message du prochain tour (brief, ou suivi de task_continue). */
+  pendingPrompt?: string;
+  pendingKind?: 'brief' | 'followup';
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  brief: string;
+  workspace: string;
+  mode: TaskMode;
+  provider: string;
+  model: string;
+  verify?: string;
+  autoFixAttempts: number;
+  maxSteps: number;
+  contextFiles: string[];
+  status: TaskStatus;
+  /** Raison technique d'un échec (budget, erreur fournisseur, vérification…). */
+  reason?: string;
+  summary?: string;
+  createdAt: string;
+  startedAt?: string;
+  endedAt?: string;
+  updatedAt: string;
+  /** Nombre de passes (1 + nombre de task_continue). */
+  runs: number;
+  steps: number;
+  usage: Usage;
+  verifyResult?: VerifyResult;
+  files: FileChange[];
+  /** Fichiers modifiés hors journal (par des commandes), détectés via git. Non annulables par maestro. */
+  otherChanges: string[];
+  ownerPid?: number;
+  freebuff?: FreebuffTaskState;
+  /** Délai par tour (Freebuff). */
+  turnTimeoutSec?: number;
+  /** Alertes de sécurité : écritures hors dossier, commandes normalement interdites, fichiers non annulables. */
+  warnings?: string[];
+  /** Tâche isolée dans un worktree git jetable. */
+  worktree?: WorktreeInfo;
+}
+
+export interface StoredEvent {
+  t: string;
+  type: string;
+  [k: string]: unknown;
+}
+
+export function newTaskId(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${randomBytes(2).toString('hex')}`;
+}
+
+function writeAtomic(file: string, data: string): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, data);
+  try {
+    fs.renameSync(tmp, file);
+  } catch {
+    // Windows : rename peut échouer si un lecteur tient le fichier ; repli non atomique.
+    fs.writeFileSync(file, data);
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+function readJson<T>(file: string): T | null {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8')) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function isPidAlive(pid?: number): boolean {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Persistance fichier des tâches : ~/.maestro/tasks/<id>/{task.json, messages.json, events.jsonl, journal}. */
+export class TaskStore {
+  readonly tasksDir: string;
+
+  constructor(readonly home: string) {
+    this.tasksDir = path.join(home, 'tasks');
+    fs.mkdirSync(this.tasksDir, { recursive: true });
+  }
+
+  dir(id: string): string {
+    if (!/^[\w-]+$/.test(id)) throw new Error(`Identifiant de tâche invalide : ${id}`);
+    return path.join(this.tasksDir, id);
+  }
+
+  exists(id: string): boolean {
+    return /^[\w-]+$/.test(id) && fs.existsSync(path.join(this.dir(id), 'task.json'));
+  }
+
+  save(task: Task): void {
+    task.updatedAt = new Date().toISOString();
+    fs.mkdirSync(this.dir(task.id), { recursive: true });
+    writeAtomic(path.join(this.dir(task.id), 'task.json'), JSON.stringify(task, null, 2));
+  }
+
+  get(id: string): Task | null {
+    if (!/^[\w-]+$/.test(id)) return null;
+    return readJson<Task>(path.join(this.dir(id), 'task.json'));
+  }
+
+  list(): Task[] {
+    let ids: string[] = [];
+    try {
+      ids = fs.readdirSync(this.tasksDir);
+    } catch {
+      return [];
+    }
+    const tasks: Task[] = [];
+    for (const id of ids) {
+      const t = readJson<Task>(path.join(this.tasksDir, id, 'task.json'));
+      if (t) tasks.push(t);
+    }
+    return tasks.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  /** Résolution tolérante : identifiant complet, ou suffixe unique (ex. les 4 derniers caractères). */
+  resolveId(idOrSuffix: string): string | null {
+    const q = idOrSuffix.trim();
+    if (this.exists(q)) return q;
+    const matches = this.list().filter((t) => t.id.endsWith(q));
+    return matches.length === 1 ? matches[0]!.id : null;
+  }
+
+  saveMessages(id: string, messages: ChatMessage[]): void {
+    writeAtomic(path.join(this.dir(id), 'messages.json'), JSON.stringify(messages));
+  }
+
+  loadMessages(id: string): ChatMessage[] {
+    return readJson<ChatMessage[]>(path.join(this.dir(id), 'messages.json')) ?? [];
+  }
+
+  appendEvent(id: string, event: Omit<StoredEvent, 't'>): void {
+    const line = JSON.stringify({ t: new Date().toISOString(), ...event });
+    fs.appendFileSync(path.join(this.dir(id), 'events.jsonl'), `${line}\n`);
+  }
+
+  events(id: string, limit = 400): StoredEvent[] {
+    let raw = '';
+    try {
+      raw = fs.readFileSync(path.join(this.dir(id), 'events.jsonl'), 'utf8');
+    } catch {
+      return [];
+    }
+    const lines = raw.split('\n').filter(Boolean);
+    const out: StoredEvent[] = [];
+    for (const l of lines.slice(-limit)) {
+      try {
+        out.push(JSON.parse(l) as StoredEvent);
+      } catch {
+        /* ligne partielle */
+      }
+    }
+    return out;
+  }
+
+  /** Demande d'annulation inter-processus (posée par le tableau de bord ou la CLI). */
+  requestCancel(id: string): void {
+    fs.writeFileSync(path.join(this.dir(id), 'cancel.request'), new Date().toISOString());
+  }
+
+  cancelRequested(id: string): boolean {
+    return fs.existsSync(path.join(this.dir(id), 'cancel.request'));
+  }
+
+  clearCancel(id: string): void {
+    fs.rmSync(path.join(this.dir(id), 'cancel.request'), { force: true });
+  }
+
+  /** Marque comme interrompues les tâches actives dont le processus propriétaire est mort. */
+  reapOrphans(): number {
+    let n = 0;
+    for (const t of this.list()) {
+      if (ACTIVE_STATUSES.has(t.status) && !isPidAlive(t.ownerPid)) {
+        t.status = 'interrupted';
+        t.reason = "Le processus maestro qui exécutait la tâche s'est arrêté";
+        t.endedAt = t.endedAt ?? new Date().toISOString();
+        this.save(t);
+        n++;
+      }
+    }
+    return n;
+  }
+}

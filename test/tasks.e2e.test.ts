@@ -1,0 +1,208 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { formatReport } from '../src/report.js';
+import { TaskStore } from '../src/store.js';
+import { TaskManager } from '../src/tasks.js';
+import { lastUser, makeConfig, startMockProvider, tmpDir, turn, type Brain } from './helpers.js';
+
+const closers: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  while (closers.length) await closers.pop()!();
+});
+
+async function env(brain: Brain, limits = {}) {
+  const mock = await startMockProvider(brain);
+  closers.push(mock.close);
+  const home = tmpDir('home');
+  const ws = tmpDir('proj');
+  const cfg = makeConfig(home, mock.url, limits);
+  const store = new TaskStore(home);
+  const manager = new TaskManager(cfg, store);
+  return { mock, ws, store, manager };
+}
+
+describe('TaskManager — bout en bout avec un faux fournisseur', () => {
+  it('exécute, vérifie et rapporte une tâche réussie', async () => {
+    const { ws, manager, mock, store } = await env((req) => {
+      switch (turn(req)) {
+        case 0:
+          return { content: 'Je crée le module.', tool_calls: [{ name: 'list_dir', args: {} }] };
+        case 1:
+          return {
+            tool_calls: [{ name: 'write_file', args: { path: 'sum.js', content: 'const sum = (a, b) => a + b;\nmodule.exports = { sum };\nif (require.main === module) console.log(sum(2, 3));\n' } }],
+          };
+        case 2:
+          return { tool_calls: [{ name: 'run_command', args: { command: 'node sum.js' } }] };
+        default:
+          return { tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'sum.js créé, `node sum.js` affiche 5.' } }] };
+      }
+    });
+    const task = manager.start({
+      task: 'Crée sum.js qui exporte sum(a,b).',
+      workspace: ws,
+      verify: 'node -e "process.exit(require(\'./sum.js\').sum(2,3) === 5 ? 0 : 1)"',
+    });
+    const final = await manager.wait(task.id, 60_000);
+
+    expect(final.status).toBe('done');
+    expect(final.verifyResult?.passed).toBe(true);
+    expect(final.verifyResult?.attempt).toBe(1);
+    expect(final.files).toEqual([{ path: 'sum.js', status: 'created', added: 3, removed: 0 }]);
+    expect(final.summary).toContain('sum.js');
+    expect(final.steps).toBe(4);
+    expect(final.usage.promptTokens).toBe(4000);
+    expect(final.usage.costUsd).toBeGreaterThan(0);
+
+    // Le brief et le prompt système ont bien été envoyés, avec les outils.
+    const first = mock.requests[0]!;
+    expect(first.messages[0]!.role).toBe('system');
+    expect(first.messages[1]!.content).toContain('Crée sum.js');
+    expect(first.messages[1]!.content).toContain('Acceptance check');
+    expect(first.tools!.map((t) => t.function.name)).toContain('run_command');
+    // La sortie de la commande est remontée au modèle.
+    const toolMsgs = mock.requests[3]!.messages.filter((m) => m.role === 'tool');
+    expect(toolMsgs.at(-1)!.content).toContain('5');
+
+    const report = formatReport(final);
+    expect(report).toContain('TERMINÉE');
+    expect(report).toContain('A sum.js');
+    expect(report).toContain('OK');
+
+    expect(manager.diff(task.id)).toContain('+const sum');
+    const events = store.events(task.id);
+    expect(events.some((e) => e.type === 'verify_end' && e.passed === true)).toBe(true);
+  }, 60_000);
+
+  it('renvoie automatiquement un échec de vérification au worker (auto-fix)', async () => {
+    const { ws, manager, mock } = await env((req) => {
+      const u = lastUser(req);
+      if (u.includes('acceptance check failed')) {
+        if (turn(req) === 2) return { tool_calls: [{ name: 'edit_file', args: { path: 'mul.js', old_string: 'a + b', new_string: 'a * b' } }] };
+        return { tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'Corrigé : multiplication.' } }] };
+      }
+      if (turn(req) === 0) return { tool_calls: [{ name: 'write_file', args: { path: 'mul.js', content: 'module.exports = (a, b) => a + b;\n' } }] };
+      return { tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'Fait.' } }] };
+    });
+    const task = manager.start({
+      task: 'Crée mul.js qui exporte la multiplication.',
+      workspace: ws,
+      verify: 'node -e "process.exit(require(\'./mul.js\')(3,4) === 12 ? 0 : 7)"',
+    });
+    const final = await manager.wait(task.id, 60_000);
+    expect(final.status).toBe('done');
+    expect(final.verifyResult?.attempt).toBe(2);
+    expect(final.summary).toContain('Corrigé');
+    expect(fs.readFileSync(path.join(ws, 'mul.js'), 'utf8')).toContain('a * b');
+    // Le message d'échec contient le code de sortie de la vérification.
+    const failMsg = mock.requests.map(lastUser).find((u) => u.includes('acceptance check failed'));
+    expect(failMsg).toContain('exit code: 7');
+  }, 60_000);
+
+  it('échoue proprement quand la vérification ne passe jamais', async () => {
+    const { ws, manager } = await env(() => ({ tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'Rien fait.' } }] }), { autoFixAttempts: 1 });
+    const task = manager.start({ task: 'Tâche impossible', workspace: ws, verify: 'node -e "process.exit(3)"' });
+    const final = await manager.wait(task.id, 60_000);
+    expect(final.status).toBe('failed');
+    expect(final.verifyResult?.attempt).toBe(2);
+    expect(final.reason).toMatch(/Vérification/);
+  }, 60_000);
+
+  it('continue une tâche avec le même contexte, puis revert', async () => {
+    const { ws, manager, mock } = await env((req) => {
+      const u = lastUser(req);
+      if (u.startsWith('Follow-up')) {
+        if (req.messages.at(-1)!.role === 'user') return { tool_calls: [{ name: 'write_file', args: { path: 'b.txt', content: 'B\n' } }] };
+        return { tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'b.txt ajouté.' } }] };
+      }
+      if (turn(req) === 0) return { tool_calls: [{ name: 'write_file', args: { path: 'a.txt', content: 'A\n' } }] };
+      return { tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'a.txt créé.' } }] };
+    });
+    const t = manager.start({ task: 'Crée a.txt', workspace: ws });
+    await manager.wait(t.id, 30_000);
+    const before = mock.requests.length;
+    manager.continue(t.id, 'Ajoute aussi b.txt');
+    const final = await manager.wait(t.id, 30_000);
+    expect(final.status).toBe('done');
+    expect(final.runs).toBe(2);
+    expect(final.files.map((f) => f.path)).toEqual(['a.txt', 'b.txt']);
+    // La relance réutilise tout l'historique (le brief initial est toujours là).
+    expect(mock.requests[before]!.messages[1]!.content).toContain('Crée a.txt');
+
+    const r = manager.revert(t.id);
+    expect(r.reverted.sort()).toEqual(['a.txt', 'b.txt']);
+    expect(fs.readdirSync(ws)).toEqual([]);
+  }, 60_000);
+
+  it('annule une tâche en cours', async () => {
+    const { ws, manager } = await env(() => ({ delayMs: 3000, tool_calls: [{ name: 'list_dir', args: {} }] }));
+    const t = manager.start({ task: 'Longue tâche', workspace: ws });
+    await new Promise((r) => setTimeout(r, 300));
+    manager.cancel(t.id);
+    const final = await manager.wait(t.id, 10_000);
+    expect(final.status).toBe('cancelled');
+  }, 20_000);
+
+  it('signale une erreur fournisseur (401) sans boucler', async () => {
+    const { ws, manager, mock } = await env(() => ({ status: 401, error: 'invalid api key' }));
+    const t = manager.start({ task: 'x', workspace: ws });
+    const final = await manager.wait(t.id, 10_000);
+    expect(final.status).toBe('failed');
+    expect(final.reason).toMatch(/Authentification refusée/);
+    expect(mock.requests.length).toBe(1);
+  }, 20_000);
+
+  it('arrête un worker qui tourne en rond', async () => {
+    const { ws, manager } = await env((req) =>
+      req.tool_choice === 'none' ? { content: 'Je bloque sur la lecture.' } : { tool_calls: [{ name: 'read_file', args: { path: 'missing.txt' } }] },
+    );
+    const t = manager.start({ task: 'Lis missing.txt', workspace: ws });
+    const final = await manager.wait(t.id, 30_000);
+    expect(final.status).toBe('failed');
+    expect(final.reason).toMatch(/Boucle/);
+    expect(final.summary).toContain('bloque');
+  }, 30_000);
+
+  it('respecte le budget d’étapes et demande un bilan', async () => {
+    const { ws, manager } = await env(
+      (req) => (req.tool_choice === 'none' ? { content: 'Bilan : à moitié fait.' } : { tool_calls: [{ name: 'list_dir', args: { depth: (turn(req) % 5) + 1 } }] }),
+      { maxSteps: 4 },
+    );
+    const t = manager.start({ task: 'Explore', workspace: ws });
+    const final = await manager.wait(t.id, 30_000);
+    expect(final.status).toBe('failed');
+    expect(final.steps).toBe(4);
+    expect(final.summary).toBe('Bilan : à moitié fait.');
+  }, 30_000);
+
+  it('exécute les tâches readonly en parallèle et sérialise les tâches code d’un même dossier', async () => {
+    const order: string[] = [];
+    const { ws, manager } = await env(async (req) => {
+      const brief = req.messages[1]!.content ?? '';
+      const name = /TASK-(\w)/.exec(brief)![1]!;
+      if (turn(req) === 0) {
+        order.push(`start-${name}`);
+        return { delayMs: 400, tool_calls: [{ name: 'list_dir', args: {} }] };
+      }
+      order.push(`end-${name}`);
+      return { tool_calls: [{ name: 'finish', args: { status: 'done', summary: name } }] };
+    });
+    const a = manager.start({ task: 'TASK-A', workspace: ws });
+    const b = manager.start({ task: 'TASK-B', workspace: ws });
+    await Promise.all([manager.wait(a.id, 20_000), manager.wait(b.id, 20_000)]);
+    expect(order).toEqual(['start-A', 'end-A', 'start-B', 'end-B']);
+
+    order.length = 0;
+    const c = manager.start({ task: 'TASK-C', workspace: ws, mode: 'readonly' });
+    const d = manager.start({ task: 'TASK-D', workspace: ws, mode: 'readonly' });
+    await Promise.all([manager.wait(c.id, 20_000), manager.wait(d.id, 20_000)]);
+    expect(order.slice(0, 2).sort()).toEqual(['start-C', 'start-D']);
+  }, 40_000);
+
+  it('refuse de démarrer sans clé API pour un fournisseur distant', async () => {
+    const { ws, manager } = await env(() => ({ content: 'x' }));
+    manager.cfg.provider.apiKey = undefined;
+    manager.cfg.provider.baseUrl = 'https://api.deepseek.com';
+    expect(() => manager.start({ task: 'x', workspace: ws })).toThrow(/Aucune clé API/);
+  });
+});

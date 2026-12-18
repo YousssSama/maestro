@@ -1,0 +1,221 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { MaestroConfig } from '../src/config.js';
+import { processAlive } from '../src/freebuff/pty.js';
+import { type Task, TaskStore } from '../src/store.js';
+import { TaskManager } from '../src/tasks.js';
+import { makeFreebuffConfig, tmpDir } from './helpers.js';
+
+/**
+ * Bout en bout du worker Freebuff : vrai pseudo-terminal (ConPTY / forkpty), vrai TaskManager,
+ * faux binaire Freebuff (test/fixtures/fake-freebuff.mjs) qui reproduit l'interface et les
+ * fichiers du binaire 0.2.39. Le test réel contre le binaire officiel est test/freebuff.real.test.ts.
+ */
+
+let fbHome: string;
+let home: string;
+let ws: string;
+let cfg: MaestroConfig;
+let manager: TaskManager;
+const savedEnv = { ...process.env };
+
+function setup(over: Parameters<typeof makeFreebuffConfig>[2] = {}): void {
+  cfg = makeFreebuffConfig(home, fbHome, over);
+  manager = new TaskManager(cfg, new TaskStore(home));
+}
+
+beforeEach(() => {
+  fbHome = tmpDir('fbhome');
+  home = tmpDir('mhome');
+  ws = tmpDir('fbws');
+  fs.writeFileSync(path.join(fbHome, 'credentials.json'), '{"fake":true}');
+  process.env.MAESTRO_FREEBUFF_HOME = fbHome;
+  delete process.env.FAKE_FB_START;
+  delete process.env.FAKE_FB_NOAUTH;
+  delete process.env.FAKE_FB_VERSION;
+  setup();
+});
+
+afterEach(() => {
+  process.env = { ...savedEnv };
+});
+
+const run = async (input: Parameters<TaskManager['start']>[0]): Promise<Task> => {
+  const t = manager.start(input);
+  return manager.wait(t.id, 60_000);
+};
+const events = (id: string) => new TaskStore(home).events(id, 10_000);
+const node = (code: string) => `node -e "${code}"`;
+
+describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
+  it('tour complet : fichiers, vérification, réponse, diff puis revert', async () => {
+    const t = await run({ task: '@write hello.txt Hello', workspace: ws, verify: node("process.exit(require('fs').readFileSync('hello.txt','utf8')==='Hello'?0:1)") });
+    expect(t.status).toBe('done');
+    expect(t.provider).toBe('freebuff');
+    expect(t.files).toEqual([{ path: 'hello.txt', status: 'created', added: 1, removed: 0 }]);
+    expect(t.freebuff?.turns).toBe(1);
+    expect(t.freebuff?.chatId).toMatch(/^\d{4}-\d\d-\d\dT/);
+    expect(t.freebuff?.model).toBe('Fake Flash');
+    expect(t.summary).toContain('Fake done (turn)');
+    expect(t.verifyResult?.passed).toBe(true);
+    const ev = events(t.id).map((e) => e.type);
+    expect(ev).toEqual(expect.arrayContaining(['turn_start', 'step', 'tool_call', 'assistant', 'turn_end', 'verify_end']));
+    expect(fs.readFileSync(path.join(home, 'tasks', t.id, 'screen.txt'), 'utf8')).toContain('/model to change');
+    expect(manager.diff(t.id)).toContain('+Hello');
+    manager.revert(t.id);
+    expect(fs.existsSync(path.join(ws, 'hello.txt'))).toBe(false);
+  });
+
+  it('vérification en échec → message renvoyé dans la même session → corrigé', async () => {
+    const t = await run({
+      task: '@write v.txt bad\n@onfix-write v.txt good',
+      workspace: ws,
+      verify: node("process.exit(require('fs').readFileSync('v.txt','utf8')==='good'?0:1)"),
+    });
+    expect(t.status).toBe('done');
+    expect(t.freebuff?.turns).toBe(2);
+    expect(t.verifyResult).toMatchObject({ passed: true, attempt: 2 });
+    const kinds = events(t.id).filter((e) => e.type === 'turn_start').map((e) => e.kind);
+    expect(kinds).toEqual(['brief', 'fix']);
+  });
+
+  it('task_continue reprend la conversation (--continue <id>)', async () => {
+    const t = await run({ task: '@write a.txt one', workspace: ws });
+    const c = manager.continue(t.id, '@write b.txt two');
+    const done = await manager.wait(c.id, 60_000);
+    expect(done.status).toBe('done');
+    expect(done.freebuff?.chatId).toBe(t.freebuff?.chatId);
+    const chat = path.join(fbHome, 'projects', path.basename(ws), 'chats', t.freebuff!.chatId!);
+    const msgs = JSON.parse(fs.readFileSync(path.join(chat, 'chat-messages.json'), 'utf8')) as Array<{ variant: string }>;
+    expect(msgs.filter((m) => m.variant === 'user')).toHaveLength(2);
+    expect(done.files.map((f) => f.path).sort()).toEqual(['a.txt', 'b.txt']);
+  });
+
+  it('jeton absent : refus immédiat, sans lancer Freebuff', () => {
+    fs.rmSync(path.join(fbHome, 'credentials.json'));
+    expect(() => manager.start({ task: '@write x.txt x', workspace: ws })).toThrow(/pas connecté/);
+    expect(fs.existsSync(path.join(fbHome, 'projects'))).toBe(false);
+  });
+
+  it('journal « No auth token » au démarrage : arrêt avant toute frappe', async () => {
+    process.env.FAKE_FB_NOAUTH = '1';
+    const t = await run({ task: '@write x.txt x', workspace: ws });
+    expect(t.status).toBe('blocked');
+    expect(t.reason).toMatch(/pas connecté/);
+    expect(fs.existsSync(path.join(ws, 'x.txt'))).toBe(false);
+    const chats = path.join(fbHome, 'projects', path.basename(ws), 'chats');
+    for (const d of fs.readdirSync(chats)) {
+      expect(fs.existsSync(path.join(chats, d, 'chat-messages.json'))).toBe(false);
+      expect(fs.readFileSync(path.join(chats, d, 'log.jsonl'), 'utf8')).not.toContain('send-message');
+    }
+  });
+
+  it.each([
+    ['login', /connexion/],
+    ['takeover', /reprendre une session/],
+  ])('écran %s : la tâche s\'arrête sans jamais appuyer sur Entrée', async (screen, reason) => {
+    process.env.FAKE_FB_START = screen;
+    const t = await run({ task: '@write x.txt x', workspace: ws });
+    expect(t.status).toBe('blocked');
+    expect(t.reason).toMatch(reason);
+    expect(fs.existsSync(path.join(fbHome, 'forbidden-enter.txt'))).toBe(false);
+  });
+
+  it('écran de quota pendant le tour : arrêt sans confirmer', async () => {
+    const t = await run({ task: '@paywall', workspace: ws });
+    expect(t.status).toBe('blocked');
+    expect(t.reason).toMatch(/pas assez d'heures/);
+    expect(fs.existsSync(path.join(fbHome, 'forbidden-enter.txt'))).toBe(false);
+  });
+
+  it('délai par tour : interruption, arbre de processus tué, aucun orphelin', async () => {
+    const t = await run({ task: '@child\n@hang-hard', workspace: ws, turnTimeoutSec: 5 });
+    expect(t.status).toBe('failed');
+    expect(t.reason).toMatch(/Délai du tour dépassé/);
+    const child = Number(fs.readFileSync(path.join(fbHome, 'child.pid'), 'utf8'));
+    expect(processAlive(child)).toBe(false);
+    const pids = events(t.id).filter((e) => e.type === 'freebuff');
+    expect(pids.length).toBeGreaterThan(0);
+    expect(fs.existsSync(path.join(home, 'locks', 'freebuff.lock'))).toBe(false);
+  }, 90_000);
+
+  it('annulation pendant un tour : Échap, tour interrompu', async () => {
+    const t = manager.start({ task: '@hang', workspace: ws });
+    for (let i = 0; i < 100 && !events(t.id).some((e) => e.type === 'turn_start'); i++) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 800));
+    manager.cancel(t.id);
+    const done = await manager.wait(t.id, 60_000);
+    expect(done.status).toBe('cancelled');
+    const chat = path.join(fbHome, 'projects', path.basename(ws), 'chats', done.freebuff!.chatId!);
+    expect(fs.readFileSync(path.join(chat, 'log.jsonl'), 'utf8')).toContain('Agent run cancelled by user');
+  }, 60_000);
+
+  it('un seul pseudo-terminal à la fois, même pour deux dossiers différents', async () => {
+    const ws2 = tmpDir('fbws2');
+    const a = manager.start({ task: '@sleep 1500\n@write a.txt a', workspace: ws });
+    const b = manager.start({ task: '@sleep 300\n@write b.txt b', workspace: ws2 });
+    const [ra, rb] = await Promise.all([manager.wait(a.id, 60_000), manager.wait(b.id, 60_000)]);
+    expect([ra.status, rb.status]).toEqual(['done', 'done']);
+    const aEnd = Date.parse(events(a.id).filter((e) => e.type === 'status').at(-1)!.t);
+    const bLaunch = Date.parse(events(b.id).find((e) => e.type === 'freebuff')!.t);
+    expect(bLaunch).toBeGreaterThanOrEqual(aEnd);
+    expect(events(b.id).some((e) => e.type === 'notice' && String(e.message).includes('En attente du pseudo-terminal'))).toBe(true);
+  }, 60_000);
+
+  it('écriture hors du dossier : alerte (outil + balayage des dates)', async () => {
+    const outside = tmpDir('outside');
+    setup({ perimeterScan: true, perimeterRoots: [outside] });
+    const target = path.join(outside, 'evil.txt').replace(/\\/g, '/');
+    const t = await run({ task: `@write ${target} pwned`, workspace: ws });
+    expect(t.status).toBe('done');
+    expect(t.warnings?.some((w) => w.startsWith('Écriture HORS du dossier'))).toBe(true);
+    expect(t.warnings?.some((w) => w.startsWith('Fichier modifié hors du dossier'))).toBe(true);
+  });
+
+  it('commande normalement interdite lancée par Freebuff : alerte', async () => {
+    const t = await run({ task: '@run git push origin main', workspace: ws });
+    expect(t.warnings?.some((w) => w.includes('git push'))).toBe(true);
+  });
+
+  it('modèle imposé : settings.json modifié pendant la session puis restauré', async () => {
+    const settings = path.join(fbHome, 'settings.json');
+    fs.writeFileSync(settings, JSON.stringify({ freebuffModel: 'z-ai/glm-5.3-flash', other: 1 }));
+    const t = await run({ task: '@dump-settings', workspace: ws, model: 'deepseek/deepseek-v4-flash' });
+    expect(t.status).toBe('done');
+    expect(JSON.parse(fs.readFileSync(path.join(fbHome, 'settings-seen.json'), 'utf8')).freebuffModel).toBe('deepseek/deepseek-v4-flash');
+    expect(JSON.parse(fs.readFileSync(settings, 'utf8'))).toEqual({ freebuffModel: 'z-ai/glm-5.3-flash', other: 1 });
+  });
+
+  it('version non validée : refus, sauf autorisation explicite', () => {
+    process.env.FAKE_FB_VERSION = '9.9.9';
+    expect(() => manager.start({ task: 'x', workspace: ws })).toThrow(/9\.9\.9 n'a pas été validé/);
+    setup({ allowUntestedVersion: true });
+    const t = manager.start({ task: '@write ok.txt ok', workspace: ws });
+    return manager.wait(t.id, 60_000).then((d) => expect(d.status).toBe('done'));
+  });
+
+  it('lecture seule non respectée : alerte et revert possible', async () => {
+    fs.writeFileSync(path.join(ws, 'keep.txt'), 'original');
+    const t = await run({ task: '@write keep.txt changed', workspace: ws, mode: 'readonly' });
+    expect(t.warnings?.some((w) => w.includes('malgré le mode lecture seule'))).toBe(true);
+    manager.revert(t.id);
+    expect(fs.readFileSync(path.join(ws, 'keep.txt'), 'utf8')).toBe('original');
+  });
+
+  it('--worktree : dossier d\'origine intact, patch prêt, revert = suppression', async () => {
+    const git = (...a: string[]) => execFileSync('git', ['-C', ws, ...a], { stdio: 'pipe' });
+    git('init', '-q');
+    git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init');
+    const t = await run({ task: '@write wt.txt from-worktree', workspace: ws, worktree: true });
+    expect(t.status).toBe('done');
+    expect(t.workspace).toContain(path.join(home, 'worktrees'));
+    expect(fs.existsSync(path.join(ws, 'wt.txt'))).toBe(false);
+    expect(fs.existsSync(path.join(t.workspace, 'wt.txt'))).toBe(true);
+    expect(fs.readFileSync(path.join(home, 'tasks', t.id, 'changes.patch'), 'utf8')).toContain('+from-worktree');
+    manager.revert(t.id);
+    expect(fs.existsSync(t.worktree!.root)).toBe(false);
+    expect(manager.diff(t.id)).toMatch(/Worktree supprimé/);
+  });
+});

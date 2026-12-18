@@ -1,0 +1,39 @@
+import type { TaskMode } from '../tools.js';
+
+/**
+ * Messages envoyés à Freebuff. Freebuff a son propre agent et ses propres outils : maestro lui
+ * transmet le brief de l'orchestrateur, encadré de règles de travail, puis les échecs de la
+ * commande de vérification.
+ */
+
+function clean(text: string): string {
+  // Pas de séquence d'échappement dans un collage ; fins de ligne Unix.
+  return text.replace(/\x1b/g, '').replace(/\r\n?/g, '\n').trim();
+}
+
+export function freebuffBrief(o: { task: string; mode: TaskMode; verify?: string; contextFiles: string[]; workspace: string }): string {
+  const rules = [
+    `- Work only inside this folder: ${o.workspace}. Do not create, modify or delete anything outside it.`,
+    '- Do not run git commit, push, reset, rebase, or any publish/deploy command.',
+    '- Do not open, print or modify .env files, private keys or credentials.',
+  ];
+  if (o.mode === 'readonly') rules.push('- This is an analysis task: do NOT modify any file. Answer with your findings.');
+  if (o.contextFiles.length) rules.push(`- Read these files first: ${o.contextFiles.join(', ')}`);
+  if (o.verify) rules.push(`- Acceptance check: \`${o.verify}\` must exit with code 0. Run it yourself before you finish.`);
+  rules.push('- End with a short summary: what you changed (files), what you verified, anything left undone.');
+  return `${clean(o.task)}\n\n---\nWorking rules from the orchestrator:\n${rules.join('\n')}`;
+}
+
+export function freebuffFixMessage(command: string, exitCode: number | null, output: string, attempt: number, max: number): string {
+  return clean(
+    `The acceptance check failed (attempt ${attempt}/${max}): \`${command}\` exited with code ${exitCode ?? 'none (timeout or signal)'}.\n` +
+      `Output (tail):\n\`\`\`\n${output.slice(-6000)}\n\`\`\`\n` +
+      `Fix the cause, run \`${command}\` again, then summarize what you changed.`,
+  );
+}
+
+export function freebuffFollowUp(message: string, verify?: string): string {
+  let text = `Follow-up from the orchestrator after reviewing your work:\n\n${message}`;
+  if (verify) text += `\n\nAcceptance check: \`${verify}\` must exit with code 0. Run it before you finish.`;
+  return clean(text);
+}

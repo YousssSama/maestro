@@ -1,0 +1,574 @@
+import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import path from 'node:path';
+import { repairHistory, runWorker, type WorkerEvent, type WorkerOutcome } from './agent.js';
+import { type MaestroConfig, PROVIDER_CHOICES, type ProviderConfig, providerFor } from './config.js';
+import { authStatus } from './freebuff/auth.js';
+import { acquireFreebuff, type FreebuffLease } from './freebuff/lock.js';
+import { isModelId } from './freebuff/model.js';
+import { freebuffBrief, freebuffFollowUp } from './freebuff/prompts.js';
+import { FreebuffUnavailable, resolveFreebuff } from './freebuff/resolve.js';
+import { emptyFreebuffState, runFreebuffRun } from './freebuff/worker.js';
+import { gitDelta, gitSnapshot } from './gitdelta.js';
+import { Journal } from './journal.js';
+import { buildBrief, systemPrompt, verifyFailedMessage } from './prompts.js';
+import { addUsage, ChatClient, type ChatMessage, emptyUsage } from './provider.js';
+import { clipOutput, detectShell } from './shell.js';
+import { ACTIVE_STATUSES, isPidAlive, newTaskId, type Task, type TaskStore } from './store.js';
+import { ToolRuntime, type TaskMode } from './tools.js';
+import { runVerification } from './verify.js';
+import { Workspace } from './workspace.js';
+import { createWorktree, removeWorktree, WorktreeError } from './worktree.js';
+
+export interface DelegateInput {
+  task: string;
+  workspace: string;
+  title?: string;
+  mode?: TaskMode;
+  verify?: string;
+  autoFixAttempts?: number;
+  contextFiles?: string[];
+  model?: string;
+  maxSteps?: number;
+  /** "freebuff" ou un fournisseur d'API ; défaut : cfg.defaultProvider. Jamais de bascule automatique. */
+  provider?: string;
+  /** Travailler dans un worktree git jetable plutôt que dans le dossier. */
+  worktree?: boolean;
+  /** Délai par tour Freebuff (secondes). */
+  turnTimeoutSec?: number;
+}
+
+export class TaskInputError extends Error {}
+
+type Job = { kind: 'api'; messages: ChatMessage[] } | { kind: 'freebuff' };
+
+function deriveTitle(brief: string): string {
+  const first = brief.trim().split(/\r?\n/).find((l) => l.trim()) ?? 'Tâche';
+  const clean = first.replace(/^#+\s*/, '').trim();
+  return clean.length > 90 ? `${clean.slice(0, 87)}…` : clean;
+}
+
+function isLocalUrl(url: string): boolean {
+  try {
+    const h = new URL(url).hostname;
+    return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
+  } catch {
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+interface Slot {
+  release: () => void;
+}
+
+export class TaskManager extends EventEmitter {
+  private readonly running = new Map<string, AbortController>();
+  private readonly wsChains = new Map<string, Promise<void>>();
+  private active = 0;
+  private readonly waiters: Array<() => void> = [];
+  private readonly locksDir: string;
+
+  constructor(
+    readonly cfg: MaestroConfig,
+    readonly store: TaskStore,
+  ) {
+    super();
+    this.setMaxListeners(100);
+    this.locksDir = path.join(cfg.home, 'locks');
+    fs.mkdirSync(this.locksDir, { recursive: true });
+    store.reapOrphans();
+  }
+
+  // ---- API publique ------------------------------------------------------
+
+  start(input: DelegateInput): Task {
+    if (!input.task?.trim()) throw new TaskInputError('Le brief (task) est vide.');
+    const providerName = (input.provider?.trim() || this.cfg.defaultProvider).toLowerCase();
+    if (!(PROVIDER_CHOICES as readonly string[]).includes(providerName)) {
+      throw new TaskInputError(`Worker inconnu : "${input.provider}". Choix : ${PROVIDER_CHOICES.join(', ')}.`);
+    }
+    const isFreebuff = providerName === 'freebuff';
+    const api = isFreebuff ? null : providerFor(this.cfg, providerName);
+    if (api) this.assertProviderReady(api);
+    else this.assertFreebuffReady();
+    let ws = Workspace.open(input.workspace);
+    const mode: TaskMode = input.mode ?? 'code';
+    const id = newTaskId();
+    let worktree: Task['worktree'];
+    if (input.worktree) {
+      try {
+        worktree = createWorktree(ws.root, this.cfg.home, id);
+      } catch (err) {
+        throw new TaskInputError((err as WorktreeError).message);
+      }
+      ws = Workspace.open(worktree.path);
+    }
+    const requestedModel = input.model?.trim();
+    if (isFreebuff && requestedModel && !isModelId(requestedModel)) {
+      throw new TaskInputError(`Modèle Freebuff invalide : "${requestedModel}" (attendu : fournisseur/modèle, ex. deepseek/deepseek-v4-flash — voir \`maestro freebuff models\`).`);
+    }
+    const now = new Date().toISOString();
+    const task: Task = {
+      id,
+      title: input.title?.trim() || deriveTitle(input.task),
+      brief: input.task.trim(),
+      workspace: ws.root,
+      mode,
+      provider: providerName,
+      model: isFreebuff ? requestedModel || this.cfg.freebuff.model || 'freebuff' : requestedModel || api!.model,
+      verify: mode === 'code' ? input.verify?.trim() || undefined : undefined,
+      autoFixAttempts: Math.max(0, Math.min(5, input.autoFixAttempts ?? (isFreebuff ? this.cfg.freebuff.autoFixAttempts : this.cfg.limits.autoFixAttempts))),
+      maxSteps: isFreebuff ? 0 : Math.max(3, Math.min(300, input.maxSteps ?? this.cfg.limits.maxSteps)),
+      contextFiles: input.contextFiles ?? [],
+      status: 'queued',
+      createdAt: now,
+      updatedAt: now,
+      runs: 1,
+      steps: 0,
+      usage: emptyUsage(),
+      files: [],
+      otherChanges: [],
+      ownerPid: process.pid,
+      worktree,
+    };
+    if (isFreebuff) {
+      task.turnTimeoutSec = Math.max(5, Math.min(7200, input.turnTimeoutSec ?? this.cfg.freebuff.turnTimeoutSec));
+      task.freebuff = {
+        ...emptyFreebuffState(),
+        pendingKind: 'brief',
+        pendingPrompt: freebuffBrief({ task: task.brief, mode, verify: task.verify, contextFiles: input.contextFiles ?? [], workspace: ws.root }),
+      };
+      this.store.save(task);
+      this.event(task.id, { type: 'created', title: task.title, mode, model: `freebuff · ${task.model}` });
+      if (worktree) this.event(task.id, { type: 'notice', message: `Worktree jetable : ${worktree.path} (HEAD ${worktree.head.slice(0, 10)})` });
+      void this.execute(task.id, { kind: 'freebuff' });
+      return task;
+    }
+    const shell = detectShell(this.cfg.shell);
+    const messages: ChatMessage[] = [
+      { role: 'system', content: systemPrompt({ mode, shell, workspace: ws.root }) },
+      { role: 'user', content: buildBrief({ task: task.brief, verify: task.verify, contextFiles: task.contextFiles, ws }) },
+    ];
+    this.store.save(task);
+    this.store.saveMessages(task.id, messages);
+    this.event(task.id, { type: 'created', title: task.title, mode, model: task.model });
+    if (worktree) this.event(task.id, { type: 'notice', message: `Worktree jetable : ${worktree.path} (HEAD ${worktree.head.slice(0, 10)})` });
+    void this.execute(task.id, { kind: 'api', messages });
+    return task;
+  }
+
+  continue(id: string, message: string, opts: { verify?: string | null; maxSteps?: number } = {}): Task {
+    const task = this.mustGet(id);
+    if (ACTIVE_STATUSES.has(task.status)) throw new TaskInputError(`La tâche ${id} est encore en cours (${task.status}) : attends-la ou annule-la.`);
+    if (!message?.trim()) throw new TaskInputError('Le message de suivi est vide.');
+    if (task.worktree && !fs.existsSync(task.workspace)) throw new TaskInputError(`Le worktree de la tâche ${task.id} a été supprimé : relance une nouvelle tâche.`);
+    if (task.provider === 'freebuff') this.assertFreebuffReady();
+    else this.assertProviderReady(providerFor(this.cfg, task.provider));
+    if (opts.verify !== undefined) task.verify = opts.verify?.trim() || undefined;
+    if (opts.maxSteps) task.maxSteps = Math.max(3, Math.min(300, opts.maxSteps));
+    task.status = 'queued';
+    task.reason = undefined;
+    task.verifyResult = undefined;
+    task.runs += 1;
+    task.ownerPid = process.pid;
+    task.endedAt = undefined;
+    if (task.provider === 'freebuff') {
+      const st = (task.freebuff ??= emptyFreebuffState());
+      const followUp = freebuffFollowUp(message.trim(), task.verify);
+      // Brief jamais parvenu à Freebuff (blocage au démarrage) : on le renvoie avec le suivi.
+      st.pendingPrompt =
+        st.turns === 0
+          ? `${freebuffBrief({ task: task.brief, mode: task.mode, verify: task.verify, contextFiles: task.contextFiles, workspace: task.workspace })}\n\n${followUp}`
+          : followUp;
+      st.pendingKind = st.turns === 0 ? 'brief' : 'followup';
+      this.store.save(task);
+      this.event(task.id, { type: 'continued', message: message.trim().slice(0, 2000), run: task.runs });
+      void this.execute(task.id, { kind: 'freebuff' });
+      return task;
+    }
+    const messages = repairHistory(this.store.loadMessages(task.id));
+    let content = `Follow-up from the orchestrator after reviewing your work:\n\n${message.trim()}`;
+    if (task.verify) content += `\n\nAcceptance check (run automatically when you call finish): ${task.verify}`;
+    messages.push({ role: 'user', content });
+    this.store.save(task);
+    this.store.saveMessages(task.id, messages);
+    this.event(task.id, { type: 'continued', message: message.trim().slice(0, 2000), run: task.runs });
+    void this.execute(task.id, { kind: 'api', messages });
+    return task;
+  }
+
+  cancel(id: string): Task {
+    const task = this.mustGet(id);
+    if (!ACTIVE_STATUSES.has(task.status)) return task;
+    const ctrl = this.running.get(id);
+    if (ctrl) ctrl.abort(new Error('cancelled'));
+    else this.store.requestCancel(id); // tâche détenue par un autre processus maestro
+    this.event(id, { type: 'cancel_requested' });
+    return this.store.get(id) ?? task;
+  }
+
+  /** Attend la fin d'une tâche (ou l'expiration du délai) ; onProgress reçoit chaque mise à jour locale. */
+  wait(id: string, timeoutMs: number, onProgress?: (t: Task) => void): Promise<Task> {
+    const initial = this.mustGet(id);
+    if (!ACTIVE_STATUSES.has(initial.status) || timeoutMs <= 0) return Promise.resolve(initial);
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        this.off('update', listener);
+        clearInterval(poll);
+        clearTimeout(timer);
+        resolve(this.store.get(id) ?? initial);
+      };
+      const check = () => {
+        const t = this.store.get(id);
+        if (!t || !ACTIVE_STATUSES.has(t.status)) done();
+        else if (!this.running.has(id) && !isPidAlive(t.ownerPid)) {
+          this.store.reapOrphans();
+          done();
+        }
+      };
+      const listener = (tid: string) => {
+        if (tid !== id) return;
+        const t = this.store.get(id);
+        if (t && onProgress) onProgress(t);
+        check();
+      };
+      this.on('update', listener);
+      const poll = setInterval(check, 1500);
+      const timer = setTimeout(done, timeoutMs);
+    });
+  }
+
+  get(id: string): Task | null {
+    const full = this.store.resolveId(id);
+    return full ? this.store.get(full) : null;
+  }
+
+  list(filter: { workspace?: string; status?: string; limit?: number } = {}): Task[] {
+    let tasks = this.store.list();
+    if (filter.workspace) {
+      const w = path.resolve(filter.workspace).toLowerCase();
+      tasks = tasks.filter((t) => t.workspace.toLowerCase() === w);
+    }
+    if (filter.status) tasks = tasks.filter((t) => t.status === filter.status);
+    return tasks.slice(0, filter.limit ?? 20);
+  }
+
+  diff(id: string, file?: string): string {
+    const task = this.mustGet(id);
+    if (task.worktree && !fs.existsSync(task.workspace)) return `Worktree supprimé (tâche annulée par task_revert) : ${task.worktree.root}`;
+    const ws = Workspace.open(task.workspace);
+    const journal = new Journal(this.store.dir(task.id), ws);
+    return journal.diff(file?.trim() ? file.trim().replace(/\\/g, '/').replace(/^\.\//, '') : undefined);
+  }
+
+  revert(id: string, force = false): { reverted: string[]; skipped: string[]; task: Task } {
+    const task = this.mustGet(id);
+    if (ACTIVE_STATUSES.has(task.status)) throw new TaskInputError(`La tâche ${task.id} est en cours : annule-la d'abord.`);
+    if (task.worktree) {
+      // Worktree jetable : annuler, c'est le supprimer (le dossier de l'utilisateur n'a jamais été touché).
+      const reverted = task.files.map((f) => f.path);
+      if (fs.existsSync(task.worktree.root)) removeWorktree(task.worktree);
+      task.files = [];
+      this.store.save(task);
+      this.event(task.id, { type: 'reverted', reverted, skipped: [], worktreeRemoved: task.worktree.root });
+      return { reverted, skipped: [], task };
+    }
+    const ws = Workspace.open(task.workspace);
+    const journal = new Journal(this.store.dir(task.id), ws);
+    const res = journal.revert(force);
+    task.files = journal.changes();
+    this.store.save(task);
+    this.event(task.id, { type: 'reverted', reverted: res.reverted, skipped: res.skipped });
+    return { ...res, task };
+  }
+
+  // ---- Exécution ----------------------------------------------------------
+
+  private mustGet(id: string): Task {
+    const full = this.store.resolveId(id);
+    const task = full ? this.store.get(full) : null;
+    if (!task) throw new TaskInputError(`Tâche introuvable : ${id}`);
+    return task;
+  }
+
+  /** Vérifications immédiates (refus avant toute file d'attente) : binaire, version, connexion. */
+  private assertFreebuffReady(): void {
+    try {
+      resolveFreebuff(this.cfg.freebuff);
+    } catch (err) {
+      if (err instanceof FreebuffUnavailable) throw new TaskInputError(err.message);
+      throw err;
+    }
+    const auth = authStatus(this.cfg.freebuff.home);
+    if (!auth.ok) throw new TaskInputError(auth.reason!);
+  }
+
+  private assertProviderReady(p: ProviderConfig): void {
+    if (!p.apiKey && p.apiKeyEnv && !isLocalUrl(p.baseUrl)) {
+      throw new TaskInputError(
+        `Aucune clé API pour le fournisseur "${p.name}". Définis la variable ${p.apiKeyEnv} (ou "apiKey" dans ${this.cfg.configFile}), puis relance le serveur MCP. Diagnostic : maestro doctor`,
+      );
+    }
+  }
+
+  private event(id: string, e: { type: string; [k: string]: unknown }): void {
+    try {
+      this.store.appendEvent(id, e);
+    } catch {
+      /* journal d'événements non critique */
+    }
+    this.emit('update', id);
+  }
+
+  private update(task: Task): void {
+    this.store.save(task);
+    this.emit('update', task.id);
+  }
+
+  private async acquireSlot(signal: AbortSignal): Promise<Slot> {
+    while (this.active >= this.cfg.limits.maxConcurrent) {
+      if (signal.aborted) throw new Error('cancelled');
+      await new Promise<void>((r) => {
+        this.waiters.push(r);
+        signal.addEventListener('abort', () => r(), { once: true });
+      });
+    }
+    if (signal.aborted) throw new Error('cancelled');
+    this.active++;
+    return {
+      release: () => {
+        this.active--;
+        // Réveille tous les candidats : chacun revérifie la condition.
+        for (const w of this.waiters.splice(0)) w();
+      },
+    };
+  }
+
+  /** Verrou d'écriture par dossier : un seul worker « code » à la fois, y compris entre processus. */
+  private async acquireWorkspace(root: string, taskId: string, signal: AbortSignal): Promise<() => void> {
+    const key = createHash('sha1').update(process.platform === 'win32' ? root.toLowerCase() : root).digest('hex').slice(0, 16);
+    // 1) file d'attente locale
+    const prev = this.wsChains.get(key) ?? Promise.resolve();
+    let releaseLocal!: () => void;
+    const mine = new Promise<void>((r) => (releaseLocal = r));
+    const chain = prev.then(() => mine);
+    this.wsChains.set(key, chain);
+    const aborted = new Promise<'aborted'>((r) => {
+      if (signal.aborted) r('aborted');
+      signal.addEventListener('abort', () => r('aborted'), { once: true });
+    });
+    if ((await Promise.race([prev.then(() => 'ready' as const), aborted])) === 'aborted') {
+      releaseLocal();
+      throw new Error('cancelled');
+    }
+    // 2) verrou fichier inter-processus
+    const lockFile = path.join(this.locksDir, `${key}.lock`);
+    for (;;) {
+      if (signal.aborted) {
+        releaseLocal();
+        throw new Error('cancelled');
+      }
+      try {
+        fs.writeFileSync(lockFile, JSON.stringify({ pid: process.pid, taskId, workspace: root }), { flag: 'wx' });
+        break;
+      } catch {
+        let holder: { pid?: number } = {};
+        try {
+          holder = JSON.parse(fs.readFileSync(lockFile, 'utf8')) as { pid?: number };
+        } catch {
+          /* lecture concurrente */
+        }
+        if (!isPidAlive(holder.pid)) {
+          fs.rmSync(lockFile, { force: true });
+          continue;
+        }
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+    return () => {
+      fs.rmSync(lockFile, { force: true });
+      releaseLocal();
+      if (this.wsChains.get(key) === chain) this.wsChains.delete(key);
+    };
+  }
+
+  private async execute(id: string, job: Job): Promise<void> {
+    const abort = new AbortController();
+    this.running.set(id, abort);
+    this.store.clearCancel(id);
+    const cancelPoll = setInterval(() => {
+      if (this.store.cancelRequested(id)) abort.abort(new Error('cancelled'));
+    }, 1000);
+
+    let task = this.store.get(id)!;
+    let slot: Slot | undefined;
+    let lease: FreebuffLease | undefined;
+    let releaseWs: (() => void) | undefined;
+    try {
+      if (job.kind === 'freebuff') {
+        // Un seul pseudo-terminal Freebuff à la fois sur la machine (file globale).
+        lease = await acquireFreebuff(path.join(this.locksDir, 'freebuff.lock'), id, abort.signal, (holder) =>
+          this.event(id, {
+            type: 'notice',
+            message: `En attente du pseudo-terminal Freebuff (une seule session à la fois)${holder ? ` — occupé par la tâche ${holder.taskId}` : ''}…`,
+          }),
+        );
+      } else {
+        slot = await this.acquireSlot(abort.signal);
+      }
+      // Freebuff peut écrire même en lecture seule : on verrouille toujours son dossier.
+      if (task.mode === 'code' || job.kind === 'freebuff') releaseWs = await this.acquireWorkspace(task.workspace, id, abort.signal);
+      task = this.store.get(id)!;
+      task.status = 'running';
+      task.startedAt = task.startedAt ?? new Date().toISOString();
+      this.update(task);
+      this.event(id, { type: 'status', status: 'running', run: task.runs });
+      if (job.kind === 'freebuff') {
+        await runFreebuffRun({
+          cfg: this.cfg,
+          store: this.store,
+          task,
+          signal: abort.signal,
+          lease: lease!,
+          update: (t) => this.update(t),
+          event: (e) => this.event(id, e),
+        });
+      } else {
+        await this.runPipeline(task, job.messages, abort.signal);
+      }
+    } catch (err) {
+      task = this.store.get(id) ?? task;
+      const cancelled = abort.signal.aborted;
+      task.status = cancelled ? 'cancelled' : 'failed';
+      task.reason = cancelled ? 'Annulée' : `Erreur interne : ${(err as Error).message}`;
+      task.endedAt = new Date().toISOString();
+      this.update(task);
+      this.event(id, { type: 'status', status: task.status, reason: task.reason });
+    } finally {
+      clearInterval(cancelPoll);
+      releaseWs?.();
+      slot?.release();
+      lease?.release();
+      this.running.delete(id);
+      this.store.clearCancel(id);
+      this.emit('update', id);
+    }
+  }
+
+  private async runPipeline(task: Task, messages: ChatMessage[], signal: AbortSignal): Promise<void> {
+    const cfg = this.cfg;
+    const ws = Workspace.open(task.workspace);
+    const journal = new Journal(this.store.dir(task.id), ws);
+    const shell = detectShell(cfg.shell);
+    const client = new ChatClient(providerFor(cfg, task.provider), task.model);
+    const tools = new ToolRuntime({
+      ws,
+      journal,
+      mode: task.mode,
+      shell,
+      commandTimeoutSec: cfg.limits.commandTimeoutSec,
+      blockedCommands: cfg.blockedCommands,
+      signal,
+    });
+    const gitBefore = task.mode === 'code' ? gitSnapshot(ws.root) : null;
+    const deadline = Date.now() + cfg.limits.taskTimeoutSec * 1000;
+    const maxAttempts = 1 + task.autoFixAttempts;
+    let stepsThisRun = 0;
+    let attempt = 0;
+    let outcome: WorkerOutcome;
+
+    const onEvent = (e: WorkerEvent) => {
+      if (e.type === 'step') {
+        task.steps += 1;
+        stepsThisRun += 1;
+        this.update(task);
+        // Numérotation continue sur toute la tâche (relances et auto-corrections comprises).
+        this.event(task.id, { type: 'step', step: task.steps });
+        return;
+      }
+      this.event(task.id, e);
+    };
+
+    for (;;) {
+      outcome = await runWorker({
+        client,
+        tools,
+        messages,
+        maxSteps: Math.max(1, task.maxSteps - stepsThisRun),
+        deadline,
+        signal,
+        contextCharBudget: cfg.limits.contextCharBudget,
+        onEvent,
+        onUsage: (u) => {
+          task.usage = addUsage(task.usage, u);
+        },
+        onCheckpoint: () => {
+          this.store.saveMessages(task.id, messages);
+          task.files = journal.changes();
+          this.update(task);
+        },
+      });
+      this.store.saveMessages(task.id, messages);
+
+      if (outcome.status !== 'finished' || !task.verify) break;
+
+      attempt++;
+      task.status = 'verifying';
+      this.update(task);
+      this.event(task.id, { type: 'verify_start', command: task.verify, attempt });
+      const v = await runVerification({ command: task.verify, cwd: ws.root, timeoutSec: cfg.limits.verifyTimeoutSec, signal, shell, attempt });
+      const passed = v.result.passed;
+      task.verifyResult = v.result;
+      this.event(task.id, { type: 'verify_end', passed, exitCode: v.result.exitCode, timedOut: v.result.timedOut, attempt, outputTail: clipOutput(v.result.outputTail, 1500) });
+      if (v.cancelled) {
+        outcome = { ...outcome, status: 'cancelled', error: 'Annulée' };
+        break;
+      }
+      if (passed || attempt >= maxAttempts) break;
+      if (task.maxSteps - stepsThisRun <= 0) break;
+      messages.push({ role: 'user', content: verifyFailedMessage(task.verify, v.result.exitCode, v.output, attempt, maxAttempts) });
+      task.status = 'running';
+      this.update(task);
+    }
+
+    // Bilan
+    journal.settle();
+    task.files = journal.changes();
+    if (task.mode === 'code') {
+      const delta = gitDelta(gitBefore, gitSnapshot(ws.root), ws, journal);
+      task.otherChanges = [...new Set([...task.otherChanges, ...delta])].sort().slice(0, 100);
+    }
+    task.summary = outcome.summary || task.summary;
+    task.endedAt = new Date().toISOString();
+    switch (outcome.status) {
+      case 'finished':
+        if (task.verifyResult && !task.verifyResult.passed) {
+          task.status = 'failed';
+          task.reason = `Vérification toujours en échec après ${task.verifyResult.attempt} tentative(s)`;
+        } else {
+          task.status = 'done';
+          task.reason = undefined;
+        }
+        break;
+      case 'blocked':
+        task.status = 'blocked';
+        task.reason = 'Le worker se déclare bloqué (voir son résumé)';
+        break;
+      case 'cancelled':
+        task.status = 'cancelled';
+        task.reason = 'Annulée';
+        break;
+      default:
+        task.status = 'failed';
+        task.reason = outcome.error ?? outcome.status;
+    }
+    this.update(task);
+    this.event(task.id, { type: 'status', status: task.status, reason: task.reason ?? null, steps: task.steps, costUsd: task.usage.costUsd });
+  }
+}

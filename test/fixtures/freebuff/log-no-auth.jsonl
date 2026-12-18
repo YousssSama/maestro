@@ -1,0 +1,6 @@
+{"level":"WARN","timestamp":"2026-12-18T14:04:20.303Z","msg":"[ads] No auth token available","data":null}
+{"level":"WARN","timestamp":"2026-12-18T14:04:20.313Z","msg":"No authentication token found. Please run the login flow or set CODEBUFF_API_KEY.","data":null}
+{"level":"INFO","timestamp":"2026-12-18T14:04:20.316Z","msg":"[chat-runtime] Freebuff session over; holding queued messages until rejoin","data":null}
+{"level":"WARN","timestamp":"2026-12-18T14:04:20.318Z","msg":"[freebuff-session] No auth token; skipping free-session admission","data":null}
+{"level":"DEBUG","timestamp":"2026-12-18T14:04:22.134Z","msg":"Enhanced CLI fingerprint generated successfully","data":{"fingerprintType":"enhanced_cli","fingerprintId":"enhanced-eu6G_fpBq6x..."}}
+{"level":"INFO","timestamp":"2026-12-18T14:04:42.260Z","msg":"[chat-runtime] Freebuff session over; holding queued messages until rejoin","data":null}

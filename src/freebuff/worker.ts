@@ -1,0 +1,306 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { MaestroConfig } from '../config.js';
+import { gitDelta, gitSnapshot } from '../gitdelta.js';
+import { Journal } from '../journal.js';
+import { defaultPerimeter, outsideToolWrites, scanOutside } from '../perimeter.js';
+import { checkCommand } from '../policy.js';
+import { redactSecrets } from '../redact.js';
+import { clipOutput, detectShell } from '../shell.js';
+import { TurnSnapshot } from '../snapshot.js';
+import type { FreebuffTaskState, Task, TaskStore } from '../store.js';
+import { runVerification } from '../verify.js';
+import { Workspace } from '../workspace.js';
+import { authStatus } from './auth.js';
+import { describeLedger, QuotaExhausted, SessionLedger } from './ledger.js';
+import type { FreebuffLease } from './lock.js';
+import { applyModel, isModelId, type ModelOverride, restorePendingModel } from './model.js';
+import { freebuffFixMessage } from './prompts.js';
+import { FreebuffUnavailable, resolveFreebuff } from './resolve.js';
+import { FreebuffBlocked, FreebuffSession, freebuffEnv, type TurnResult } from './session.js';
+import { commands, type ToolUse, writtenPaths } from './transcript.js';
+import type { FbEvent } from './turn.js';
+
+export interface FreebuffRunDeps {
+  cfg: MaestroConfig;
+  store: TaskStore;
+  task: Task;
+  signal: AbortSignal;
+  lease: FreebuffLease;
+  update: (t: Task) => void;
+  event: (e: { type: string; [k: string]: unknown }) => void;
+}
+
+export function ledgerFor(cfg: MaestroConfig): SessionLedger {
+  return new SessionLedger(path.join(cfg.home, 'freebuff-sessions.json'), cfg.freebuff.sessionMinutes, cfg.freebuff.sessionsPerDay);
+}
+
+export function modelMarker(cfg: MaestroConfig): string {
+  return path.join(cfg.home, 'freebuff-settings.restore.json');
+}
+
+export function emptyFreebuffState(): FreebuffTaskState {
+  return { turns: 0, latenciesMs: [], credits: 0 };
+}
+
+/** Écran retransmis au tableau de bord (fichier de la tâche, réécrit à chaque changement). */
+function screenWriter(dir: string): (text: string) => void {
+  const file = path.join(dir, 'screen.txt');
+  return (text) => {
+    const tmp = `${file}.tmp`;
+    try {
+      fs.writeFileSync(tmp, text);
+      fs.renameSync(tmp, file);
+    } catch {
+      try {
+        fs.writeFileSync(file, text);
+      } catch {
+        /* non critique */
+      }
+    }
+  };
+}
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms);
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(t);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+
+function short(v: unknown, max = 400): string {
+  const s = typeof v === 'string' ? v : JSON.stringify(v);
+  return redactSecrets(clipOutput(s ?? '', max));
+}
+
+function toolArgs(t: ToolUse): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(t.input)) {
+    if (k === 'content' || k === 'replacements' || k === 'new_string' || k === 'old_string') continue; // le diff du journal fait foi
+    out[k] = typeof v === 'string' ? short(v, 300) : v;
+  }
+  return out;
+}
+
+const STATUS_MAP: Record<Exclude<TurnResult['status'], 'completed'>, { status: Task['status']; reason: (d?: string) => string }> = {
+  error: { status: 'failed', reason: (d) => d ?? 'Freebuff a terminé le tour sur une erreur' },
+  failed: { status: 'failed', reason: (d) => `Échec de l'agent Freebuff : ${d ?? 'erreur inconnue'}` },
+  interrupted: { status: 'failed', reason: () => 'Le tour a été interrompu dans Freebuff' },
+  timeout: { status: 'failed', reason: (d) => `${d ?? 'Délai du tour dépassé'} — tour interrompu, Freebuff arrêté` },
+  session_boundary: {
+    status: 'interrupted',
+    reason: (d) => `${d ?? 'Frontière de session Freebuff'}. Relance avec task_continue (une nouvelle session sera ouverte si le quota le permet).`,
+  },
+  session_over: { status: 'interrupted', reason: (d) => `${d ?? 'Session Freebuff terminée'}. Relance avec task_continue.` },
+  cancelled: { status: 'cancelled', reason: () => 'Annulée' },
+  exited: { status: 'failed', reason: (d) => d ?? "Freebuff s'est arrêté pendant le tour" },
+};
+
+/**
+ * Exécute une passe d'une tâche Freebuff : session (nouvelle ou --continue), tours encadrés
+ * d'instantanés, vérification et relances (au plus autoFixAttempts), puis bilan et sécurité.
+ */
+export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
+  const { cfg, task, signal } = d;
+  const fb = cfg.freebuff;
+  const st = (task.freebuff ??= emptyFreebuffState());
+  const ws = Workspace.open(task.workspace);
+  const journal = new Journal(d.store.dir(task.id), ws);
+  const snapshot = new TurnSnapshot(ws, journal);
+  const shell = detectShell(cfg.shell);
+  const ledger = ledgerFor(cfg);
+  const warnings = new Set(task.warnings ?? []);
+  const gitBefore = gitSnapshot(ws.root);
+  let session: FreebuffSession | null = null;
+  let model: ModelOverride | null = null;
+  let final: { status: Task['status']; reason?: string } | null = null;
+  let lastTurn: TurnResult | null = null;
+
+  const warn = (w: string) => {
+    if (warnings.has(w)) return;
+    warnings.add(w);
+    d.event({ type: 'warning', message: w });
+  };
+
+  try {
+    restorePendingModel(modelMarker(cfg));
+    const bin = resolveFreebuff(fb);
+    st.version = bin.version;
+    const auth = authStatus(fb.home);
+    if (!auth.ok) throw new FreebuffBlocked('auth', auth.reason!);
+    const quota = ledger.status();
+    if (!quota.active && quota.usedToday >= quota.perDay) ledger.begin(task.id); // lève QuotaExhausted
+    if (task.model && isModelId(task.model)) model = applyModel(fb.home, task.model, modelMarker(cfg));
+
+    d.event({ type: 'freebuff', message: `Lancement de Freebuff ${bin.version}${st.chatId ? ` (reprise de la conversation ${st.chatId})` : ''}…` });
+    session = await FreebuffSession.open({
+      fb,
+      bin,
+      cwd: ws.root,
+      continueId: st.chatId,
+      env: freebuffEnv(),
+      signal,
+      onScreen: screenWriter(d.store.dir(task.id)),
+      onSpawn: (pid) => d.lease.setChild(pid, bin.command),
+    });
+    st.chatId = session.chatId ?? st.chatId;
+    st.model = session.info().model ?? st.model;
+    d.update(task);
+    d.event({ type: 'freebuff', message: `Freebuff prêt · conversation ${st.chatId} · modèle ${st.model ?? 'inconnu'}` });
+
+    const maxAttempts = 1 + task.autoFixAttempts;
+    let attempt = 0;
+    let prompt = st.pendingPrompt ?? '';
+    let kind: string = st.pendingKind ?? 'brief';
+    for (;;) {
+      // Fenêtre de session : on coupe à la frontière ; si elle se termine dans la minute, on attend la suivante.
+      let status = ledger.status();
+      if (status.active && status.remainingMs < 60_000) {
+        d.event({ type: 'freebuff', message: `Fin de session Freebuff dans ${Math.round(status.remainingMs / 1000)}s : attente de la frontière avant le prochain tour.` });
+        await sleep(status.remainingMs + 1500, signal);
+        if (signal.aborted) {
+          final = { status: 'cancelled', reason: 'Annulée' };
+          break;
+        }
+      }
+      const window = ledger.begin(task.id);
+      status = ledger.status();
+      const turnDeadline = Date.now() + (task.turnTimeoutSec ?? fb.turnTimeoutSec) * 1000;
+      const windowEnd = Date.parse(window.end);
+      const deadline = Math.min(turnDeadline, windowEnd);
+
+      const tracked = snapshot.beforeTurn();
+      if (snapshot.truncated) warn(`Dossier très volumineux : seuls ${tracked} fichiers sont suivis pour le diff/revert.`);
+      const turnStart = Date.now();
+      const turnNo = st.turns + 1;
+      d.event({ type: 'turn_start', turn: turnNo, kind, session: describeLedger(status) });
+      const result = await session.turn(prompt, {
+        deadline,
+        deadlineReason: deadline === windowEnd && windowEnd < turnDeadline ? 'session_boundary' : 'timeout',
+        signal,
+        onEvent: (e: FbEvent) => {
+          if (e.kind === 'step_start') {
+            task.steps += 1;
+            d.update(task);
+            d.event({ type: 'step', step: task.steps });
+          } else if (e.kind === 'session_resumed') {
+            d.event({ type: 'freebuff', message: 'Freebuff reprend la session horaire laissée par la CLI précédente.' });
+          } else if (e.kind === 'session_over') {
+            d.event({ type: 'freebuff', message: 'Freebuff annonce la fin de la session.' });
+          }
+        },
+      });
+      lastTurn = result;
+
+      // Bilan du tour
+      const delta = snapshot.afterTurn();
+      st.turns = turnNo;
+      st.latenciesMs.push(result.latencyMs);
+      const digest = result.digest;
+      if (digest) {
+        st.credits += digest.credits;
+        for (const t of digest.tools) {
+          d.event({ type: 'tool_call', id: t.id, name: t.name, args: toolArgs(t) });
+          d.event({ type: 'tool_result', id: t.id, name: t.name, ok: true, preview: short(t.output, 600) });
+        }
+        if (digest.text) {
+          task.summary = redactSecrets(digest.text);
+          d.event({ type: 'assistant', text: clipOutput(task.summary, 2000) });
+        }
+        for (const p of outsideToolWrites(writtenPaths(digest.tools), ws.root)) warn(`Écriture HORS du dossier par Freebuff : ${p}`);
+        for (const c of commands(digest.tools)) {
+          const why = checkCommand(c, cfg.blockedCommands);
+          if (why) warn(`Commande normalement interdite exécutée par Freebuff : \`${clipOutput(c, 200)}\` (${why})`);
+        }
+      }
+      if (fb.perimeterScan) {
+        const per = fb.perimeterRoots?.length ? { roots: fb.perimeterRoots, exclude: [ws.root, cfg.home, fb.home] } : defaultPerimeter(ws.root, [cfg.home, fb.home]);
+        const outside = scanOutside({ ...per, since: turnStart - 1000, depth: 2, maxEntries: 40_000, timeBudgetMs: 2500 });
+        for (const p of outside.slice(0, 20)) warn(`Fichier modifié hors du dossier pendant le tour (à vérifier) : ${p}`);
+        if (outside.length > 20) warn(`… et ${outside.length - 20} autres fichiers modifiés hors du dossier pendant le tour.`);
+      }
+      if (delta.uncaptured.length) task.otherChanges = [...new Set([...task.otherChanges, ...delta.uncaptured])].sort().slice(0, 100);
+      task.files = journal.changes();
+      task.warnings = [...warnings];
+      d.update(task);
+      d.event({
+        type: 'turn_end',
+        turn: turnNo,
+        status: result.status,
+        latencyMs: result.latencyMs,
+        steps: result.steps,
+        files: delta.changed.length,
+        credits: digest?.credits ?? 0,
+      });
+
+      if (result.status !== 'completed') {
+        const m = STATUS_MAP[result.status];
+        final = { status: m.status, reason: m.reason(result.detail) };
+        if (result.status === 'session_over' || result.status === 'session_boundary') ledger.close();
+        break;
+      }
+      st.pendingPrompt = undefined;
+      if (!task.verify || task.mode === 'readonly') break;
+
+      attempt++;
+      task.status = 'verifying';
+      d.update(task);
+      d.event({ type: 'verify_start', command: task.verify, attempt });
+      const v = await runVerification({ command: task.verify, cwd: ws.root, timeoutSec: cfg.limits.verifyTimeoutSec, signal, shell, attempt });
+      task.verifyResult = v.result;
+      d.event({ type: 'verify_end', passed: v.result.passed, exitCode: v.result.exitCode, timedOut: v.result.timedOut, attempt, outputTail: clipOutput(v.result.outputTail, 1500) });
+      if (v.cancelled) {
+        final = { status: 'cancelled', reason: 'Annulée' };
+        break;
+      }
+      if (v.result.passed || attempt >= maxAttempts) break;
+      prompt = freebuffFixMessage(task.verify, v.result.exitCode, v.output, attempt, maxAttempts);
+      kind = 'fix';
+      task.status = 'running';
+      d.update(task);
+    }
+  } catch (err) {
+    if (signal.aborted) final = { status: 'cancelled', reason: 'Annulée' };
+    else if (err instanceof FreebuffBlocked || err instanceof FreebuffUnavailable || err instanceof QuotaExhausted) {
+      final = { status: 'blocked', reason: err.message };
+    } else throw err;
+  } finally {
+    if (session) await session.close();
+    model?.restore();
+  }
+
+  // Bilan de la passe
+  journal.settle();
+  task.files = journal.changes();
+  const delta = gitDelta(gitBefore, gitSnapshot(ws.root), ws, journal);
+  task.otherChanges = [...new Set([...task.otherChanges, ...delta])].sort().slice(0, 100);
+  if (task.mode === 'readonly' && task.files.length) warn(`Freebuff a modifié ${task.files.length} fichier(s) malgré le mode lecture seule (annulable par task_revert).`);
+  task.warnings = [...warnings];
+  if (task.worktree) {
+    try {
+      fs.writeFileSync(path.join(d.store.dir(task.id), 'changes.patch'), journal.diff());
+    } catch {
+      /* non critique */
+    }
+  }
+  task.endedAt = new Date().toISOString();
+  if (final) {
+    task.status = final.status;
+    task.reason = final.reason;
+  } else if (task.verifyResult && !task.verifyResult.passed && task.mode === 'code' && task.verify) {
+    task.status = 'failed';
+    task.reason = `Vérification toujours en échec après ${task.verifyResult.attempt} tentative(s)`;
+  } else {
+    task.status = 'done';
+    task.reason = undefined;
+  }
+  if (lastTurn && !task.summary && task.status === 'done') task.summary = '(Freebuff n\'a pas donné de résumé textuel)';
+  d.update(task);
+  d.event({ type: 'status', status: task.status, reason: task.reason ?? null, steps: task.steps, costUsd: 0 });
+}

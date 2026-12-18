@@ -1,0 +1,37 @@
+  exit=0                                                                                                                
+  -rw-r--r-- 1 user 197609    84 Dec 18 15:11 hello.c                                                                  
+  -rwxr-xr-x 1 user 197609 63710 Dec 18 15:11 hello.exe                                                                
+  • Thinking                                                                                                            
+    Done. Report briefly in French.                                                                                     
+  J'ai créé  hello.c  et je l'ai compilé avec gcc (clang n'est pas installé). L'exécution affiche  Hello, world!  et    
+  se termine avec le code 0.                                                                                            
+                                                                                                                       ▄
+  Sur Windows, gcc produit  hello.exe  (pas  hello  sans extension).                                                   █
+                                                                                                        ⎘ • 12s • △▽   █
+ ↑↓ choose model · Tab reasoning · Enter select · Esc cancel                                                            
+                                                                                ▀                                       
+ PREMIUM · Strongest price-to-performance models                                                                        
+ ┌─────────────────────────────────────────────────────────────────────────────┐                                        
+ │ › DeepSeek V4.1 Flash Fast • Balanced · Fastest · Images                    │                                        
+ │                 Recommended · May use data for AI training                  │                                        
+ └─────────────────────────────────────────────────────────────────────────────┘                                        
+ ┌─────────────────────────────────────────────────────────────────────────────┐                                        
+ │   DeepSeek V4.1 Flash • Balanced · Steady speed · Images                    │                                        
+ │                     Free · May use data for AI training                     │                                        
+ └─────────────────────────────────────────────────────────────────────────────┘                                        
+ POWERFUL · Frontier models like GPT-6.1 Sol and more                                                                   
+ ┌─────────────────────────────────────────────────────────────────────────────┐                                        
+ │   GPT-6 Luna • High · Strong all-around · Images                            │                                        
+ │                                  Paid plan                                  │                                        
+ └─────────────────────────────────────────────────────────────────────────────┘                                        
+ ┌─────────────────────────────────────────────────────────────────────────────┐                                        
+ │   Muse Spark 1.3 • High · Falls back when busy                              │                                        
+ │                                  Paid plan                                  │                                        
+ └─────────────────────────────────────────────────────────────────────────────┘                                        
+ ┌─────────────────────────────────────────────────────────────────────────────┐                                        
+ │   Claude Haiku 5.5 · 100k context • Balanced · Anthropic · fast · Images    │                                        
+ │                                  Paid plan                                  │                                        
+ └─────────────────────────────────────────────────────────────────────────────┘                                        
+ DeepSeek V4.1 Flash Fast • Balanced · ~\AppData\Local\Temp\fbproof-tqacBR · /model to change · Chat: Compiler Et       
+ Exécuter Hello.c                                                                                                       
+ ← for history · ? for help                                                                                             
