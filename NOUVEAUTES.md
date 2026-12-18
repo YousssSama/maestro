@@ -13,6 +13,10 @@ Ce qui change pour toi, en clair. Le tableau de bord l'affiche dans l'onglet « 
 
 ## 2026-12-18
 
+- Nouveau : un bouton « Ouvrir » affiche les fichiers produits (une page HTML s’ouvre dans ton navigateur), et « Ouvrir le dossier » montre le dossier de travail. Les liens cités par le worker sont cliquables.
+- Nouveau : « Supprimer… » efface une tâche terminée et tout son suivi (activité, journal, rapport, diff). Les fichiers produits restent.
+- Nouveau : à la première délégation d’une session Claude, le tableau de bord s’ouvre tout seul sur la tâche, sauf s’il est déjà ouvert. Claude donne aussi son lien dès sa première réponse.
+- Amélioré : les compteurs « Tokens API » et « Coût API » n’apparaissent que si tu utilises un worker API payant. Freebuff ne coûte rien en API.
 - Corrigé : si Freebuff garde un autre modèle que celui demandé, maestro le dit clairement dans le rapport. Une session Freebuff garde son modèle jusqu’à la fin de l’heure. Le niveau de réflexion choisi s’applique désormais au modèle réellement utilisé.
 - Amélioré : à la relance, le tableau de bord ne propose que les modèles disponibles pour ton compte. Pendant une session Freebuff, le choix est bloqué et l’heure de fin s’affiche.
 - Corrigé : la fenêtre « Mettre en pause » n’affiche plus les réglages de relance.

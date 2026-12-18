@@ -95,6 +95,14 @@
   .btn { border: 1px solid var(--line); background: var(--panel); padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; }
   .btn:hover { border-color: var(--err); color: var(--err); }
   .btn:disabled { opacity: 0.5; cursor: default; }
+  .btn.danger { color: var(--err); }
+  .btn.danger-solid, .btn.primary.danger-solid { background: var(--err); border-color: var(--err); color: #fff; }
+  .linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+  .linkish:hover { text-decoration-style: solid; }
+  .say a, .prose a { color: var(--accent); overflow-wrap: anywhere; }
+  .openbtn { margin-left: 8px; padding: 2px 8px; font-size: 12px; }
+  #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 13px; z-index: 50; max-width: min(90vw, 640px); }
+  #toast.err { background: var(--err); color: #fff; }
   .reason { margin-top: 12px; padding: 9px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-size: 13px; }
   .reason.err { background: var(--err-soft); color: var(--err); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 16px 0 4px; }
@@ -290,6 +298,7 @@
     </section>
   </main>
 </div>
+<div id="toast" role="status" hidden></div>
 <dialog id="action">
   <h2 id="actionTitle"></h2>
   <div id="actionText"></div>
@@ -309,6 +318,26 @@
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ACTIVE = new Set(['queued', 'running', 'verifying']);
+  // Adresses http(s) cliquables dans un texte déjà échappé ; ouvertes dans un nouvel onglet.
+  const linkify = (html) => html.replace(/https?:\/\/(?:(?!&(?:quot|#39|lt|gt);)[^\s<>"'`])+/g, (m) => {
+    let url = m.replace(/(?:[.,;:!?*\]]|&amp;)+$/, '');
+    // Parenthèse fermante finale : ponctuation du texte, sauf si l'adresse en ouvre une.
+    if (url.endsWith(')') && !url.includes('(')) url = url.replace(/\)+$/, '').replace(/[.,;:!?*\]]+$/, '');
+    return '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + '</a>' + m.slice(url.length);
+  });
+  const rich = (s) => linkify(esc(s));
+  // Fichiers affichables ouverts par l'application par défaut (page HTML → navigateur).
+  const OPENABLE = /\.(html?|svg|pdf|png|jpe?g|gif|webp|bmp|ico|txt|md|csv|json|log)$/i;
+  const openLink = (p) => OPENABLE.test(p) ? '<button class="linkish" data-open="' + esc(p) + '" title="Ouvrir">' + esc(p) + '</button>' : esc(p);
+  let toastTimer;
+  function toast(msg, err) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = err ? 'err' : '';
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, err ? 6000 : 3000);
+  }
   const LABEL = { queued: 'En attente', running: 'En cours', verifying: 'Vérification', done: 'Terminée', failed: 'Échec', blocked: 'Bloquée', cancelled: 'Annulée', interrupted: 'Interrompue', paused: 'En pause' };
   const state = { tasks: [], filter: 'all', q: '', selected: null, tab: 'activity', detail: null, diff: null, diffFor: null, screen: '', info: null };
 
@@ -438,6 +467,9 @@
     $('#stRate').textContent = finished.length ? Math.round((ok / finished.length) * 100) + ' %' : '–';
     $('#stTokens').textContent = fmtTok(ts.reduce((s, t) => s + t.usage.promptTokens + t.usage.completionTokens, 0));
     $('#stCost').textContent = fmtCost(ts.reduce((s, t) => s + t.usage.costUsd, 0));
+    // Freebuff ne consomme ni tokens ni crédit API : ces compteurs ne concernent que les workers API payants.
+    const api = ts.some((t) => t.provider !== 'freebuff');
+    for (const id of ['#stTokens', '#stCost']) $(id).parentElement.style.display = api ? '' : 'none';
   }
 
   function renderList() {
@@ -473,7 +505,7 @@
       case 'files_observed': return row('sys', '≡', '<details><summary>État du dossier · ' + esc(e.count) + ' fichier(s) suivi(s)</summary><pre>' +
         (e.files || []).map((f) => esc(f.status) + '  ' + esc(f.path) + '  +' + esc(f.added) + ' −' + esc(f.removed)).join('\n') +
         (e.count > e.files.length ? '\nListe abrégée' : '') + (e.untracked?.length ? '\nHors journal · ' + e.untracked.map(esc).join(', ') : '') + '</pre></details>');
-      case 'worker_file': return row('call', '↳', 'Écriture signalée · ' + esc(e.path));
+      case 'worker_file': return row('call', '↳', 'Écriture signalée · ' + openLink(e.path));
       case 'worker_command': return row('call', '›', 'Commande signalée dans le journal Freebuff');
       case 'correction': return row('sys', '↻', esc(e.message));
       case 'tool_call': {
@@ -486,11 +518,11 @@
         if (e.name === 'finish') return '';
         if (e.ok === null) return row('sys', '·', `<details><summary>sortie observée · ${esc(e.name)}</summary><pre>${esc(e.preview)}</pre></details>`);
         return row(e.ok ? 'ok' : 'err', e.ok ? '✓' : '✕', `<details><summary>${e.ok ? 'résultat' : 'erreur'} · ${esc(e.name)}</summary><pre>${esc(e.preview)}</pre></details>`);
-      case 'assistant': return row('say', '✎', `<div class="say">${esc(e.text)}</div>`);
+      case 'assistant': return row('say', '✎', `<div class="say">${rich(e.text)}</div>`);
       case 'verify_start': return row('call', '▶', `Vérification (tentative ${e.attempt}) : <span class="arg">${esc(e.command)}</span>`);
       case 'verify_end': return row(e.passed ? 'ok' : 'err', e.passed ? '✓' : '✕', `Vérification ${e.passed ? 'réussie' : e.timedOut ? 'expirée' : 'en échec (code ' + esc(e.exitCode) + ')'}${!e.passed && e.outputTail ? `<details><summary>sortie</summary><pre>${esc(e.outputTail)}</pre></details>` : ''}`);
       case 'created': return row('sys', '＋', `Tâche créée · ${esc(e.mode)} · ${esc(e.model)}`);
-      case 'continued': return row('say', '↻', `<b>Relance n°${esc(e.run)}</b><div class="say" style="margin-top:4px">${esc(e.message)}</div>`);
+      case 'continued': return row('say', '↻', `<b>Relance n°${esc(e.run)}</b><div class="say" style="margin-top:4px">${rich(e.message)}</div>`);
       case 'status': return row(e.status === 'done' ? 'ok' : ['failed', 'cancelled'].includes(e.status) ? 'err' : 'sys', '●', `Statut : <b>${esc(LABEL[e.status] || e.status)}</b>${e.reason ? ' — ' + esc(e.reason) : ''}`);
       case 'report_size': return row('sys', '↘', esc(e.avoidedChars) + ' caractères retirés du rapport');
       case 'resumed': return row('sys', '↻', 'Reprise au point enregistré');
@@ -520,7 +552,11 @@
       if (line.startsWith('Index: ') || line.startsWith('=====')) continue;
       let cls = '';
       if (line.startsWith('--- ')) continue;
-      if (line.startsWith('+++ ')) { out.push(`<div class="file">${esc(line.slice(4).replace(/^b\//, ''))}</div>`); continue; }
+      if (line.startsWith('+++ ')) {
+        const p = line.slice(4).replace(/^b\//, '');
+        out.push(`<div class="file">${esc(p)}${p !== '/dev/null' && OPENABLE.test(p) ? '<button class="btn openbtn" data-open="' + esc(p) + '">Ouvrir</button>' : ''}</div>`);
+        continue;
+      }
       if (line.startsWith('@@')) cls = 'hunk';
       else if (line.startsWith('+')) cls = 'add';
       else if (line.startsWith('-')) cls = 'del';
@@ -564,14 +600,16 @@
       (notes.length ? '<p><b>✉ ' + (notes.length > 1 ? notes.length + ' consignes' : 'Une consigne') + ' en attente</b> · ' +
         (fbt ? 'envoi dès la fin du tour en cours, avant la vérification.' : 'ajout avant le prochain appel au modèle.') + '</p>' +
         notes.map((c) => '<div class="say">' + esc(c.text) + '</div>').join('') : '') + '</div>';
+    const folder = '<button class="btn" data-open="" title="' + esc(t.workspace) + '">Ouvrir le dossier</button>';
     const live = !active ? '' : '<div class="actions">' +
       (pausing ? '' : '<button class="btn" data-action="pause">Mettre en pause</button>') +
-      '<button class="btn primary" data-action="steer">Consigne pour le prochain tour</button></div>';
+      '<button class="btn primary" data-action="steer">Consigne pour le prochain tour</button>' + folder + '</div>';
     const actions = active ? live : '<div class="actions">' +
       (['interrupted','blocked','paused'].includes(t.status) && !t.reviewRequired ? '<button class="btn' + (t.status === 'paused' ? ' primary' : '') + '" data-action="resume">Reprendre au dernier point</button>' : '') +
       '<button class="btn' + (t.status === 'paused' && !t.reviewRequired ? '' : ' primary') + '" data-action="continue">Envoyer une consigne</button>' +
       (t.mode === 'code' ? '<button class="btn" data-action="preview">Annuler les modifications…</button>' : '') +
-      (incident ? acknowledged ? '<span class="muted">Incident lu</span>' : '<button class="btn" data-action="acknowledge">Marquer comme lu</button>' : '') + '</div>';
+      (incident ? acknowledged ? '<span class="muted">Incident lu</span>' : '<button class="btn" data-action="acknowledge">Marquer comme lu</button>' : '') +
+      folder + '<button class="btn danger" data-action="delete">Supprimer…</button></div>';
     const tabs = [
       ['activity', 'Activité', events.length],
       ['replay', 'Relecture', ''],
@@ -599,9 +637,9 @@
       if (avoided) body += '<div class="block">' + avoided + ' caractères retirés des rapports MCP visibles.</div>';
     }
     if (state.tab === 'report') {
-      body = `<div class="block"><h3>${fbt ? 'Réponse de Freebuff' : 'Résumé du worker'}</h3><div class="prose">${t.summary ? esc(t.summary) : '<span class="muted">' + (active ? 'Disponible à la fin de la tâche.' : 'Aucun résumé.') + '</span>'}</div></div>`;
+      body = `<div class="block"><h3>${fbt ? 'Réponse de Freebuff' : 'Résumé du worker'}</h3><div class="prose">${t.summary ? rich(t.summary) : '<span class="muted">' + (active ? 'Disponible à la fin de la tâche.' : 'Aucun résumé.') + '</span>'}</div></div>`;
       if (t.mode === 'code' || t.files.length) {
-        body += `<div class="block"><h3>Fichiers modifiés · <span class="plus">+${add}</span> <span class="minus">−${rem}</span></h3>${t.files.length ? `<table>${t.files.map((f) => { const k = f.status === 'created' ? 'A' : f.status === 'deleted' ? 'D' : 'M'; return `<tr><td style="width:28px"><span class="tag ${k}">${k}</span></td><td class="m">${esc(f.path)}</td><td class="num">${f.secret ? '<span class="muted">sensible · masqué</span>' : `<span class="plus">+${f.added}</span> <span class="minus">−${f.removed}</span>`}</td></tr>`; }).join('')}</table>` : '<span class="muted">Aucun.</span>'}${t.otherChanges.length ? `<p class="muted" style="margin:10px 0 0">Changés par des commandes : ${t.otherChanges.map(esc).join(', ')}</p>` : ''}</div>`;
+        body += `<div class="block"><h3>Fichiers modifiés · <span class="plus">+${add}</span> <span class="minus">−${rem}</span></h3>${t.files.length ? `<table>${t.files.map((f) => { const k = f.status === 'created' ? 'A' : f.status === 'deleted' ? 'D' : 'M'; return `<tr><td style="width:28px"><span class="tag ${k}">${k}</span></td><td class="m">${esc(f.path)}${f.status !== 'deleted' && !f.secret && OPENABLE.test(f.path) ? '<button class="btn openbtn" data-open="' + esc(f.path) + '">Ouvrir</button>' : ''}</td><td class="num">${f.secret ? '<span class="muted">sensible · masqué</span>' : `<span class="plus">+${f.added}</span> <span class="minus">−${f.removed}</span>`}</td></tr>`; }).join('')}</table>` : '<span class="muted">Aucun.</span>'}${t.otherChanges.length ? `<p class="muted" style="margin:10px 0 0">Changés par des commandes : ${t.otherChanges.map(esc).join(', ')}</p>` : ''}</div>`;
       }
       if (v) body += `<div class="block"><h3>Vérification · tentative ${v.attempt}/${1 + t.autoFixAttempts}</h3><div><span class="arg" style="font-family:var(--mono)">$ ${esc(v.command)}</span> → <b class="${v.passed ? 'plus' : 'minus'}">${v.passed ? 'OK' : v.timedOut ? 'délai dépassé' : 'code ' + esc(v.exitCode)}</b> <span class="muted">· ${fmtDur(v.durationMs)}</span></div>${v.outputTail ? `<pre>${esc(v.outputTail)}</pre>` : ''}</div>`;
       else if (t.verify) body += `<div class="block"><h3>Vérification</h3><span class="arg" style="font-family:var(--mono)">$ ${esc(t.verify)}</span> <span class="muted">· ${active ? 'en attente' : 'non exécutée'}</span></div>`;
@@ -736,8 +774,9 @@
   let pending;
   const dialog = $('#action');
   const titles = { resume: 'Reprendre au dernier point', continue: 'Envoyer une consigne', acknowledge: 'Marquer comme lu', cancel: 'Arrêter la tâche',
-    preview: 'Annuler les modifications', revert: 'Restaurer ces fichiers', pause: 'Mettre en pause', steer: 'Consigne pour le prochain tour' };
-  const confirmLabels = { steer: 'Envoyer au prochain tour' };
+    preview: 'Annuler les modifications', revert: 'Restaurer ces fichiers', pause: 'Mettre en pause', steer: 'Consigne pour le prochain tour',
+    delete: 'Supprimer la tâche' };
+  const confirmLabels = { steer: 'Envoyer au prochain tour', delete: 'Supprimer définitivement' };
   let caps;
   async function nextRunOptions(t) {
     // Réglages appliqués à la relance : niveau de réflexion et modèle Freebuff (état local, sans requête au fournisseur).
@@ -786,9 +825,14 @@
     $('#confirm').hidden = name === 'preview';
     $('#confirm').disabled = false;
     $('#confirm').textContent = confirmLabels[name] || titles[name];
+    $('#confirm').classList.toggle('danger-solid', name === 'delete');
     $('#actionText').textContent = t.title + '\n' + t.workspace + '\n' +
       (name === 'preview' ? 'Calcul…' : name === 'cancel' ? 'Les fichiers déjà modifiés seront conservés.'
        : name === 'acknowledge' ? 'La revue reste indépendante de cette action.'
+       : name === 'delete' ? 'maestro efface tout ce qu’il garde sur cette tâche : brief, activité, journal, rapport, diff et instantanés. ' +
+         'Tu ne pourras plus la relire, la reprendre ni annuler ses modifications.\n' +
+         'Conservés : les fichiers du dossier (le code produit reste)' + (t.worktree ? ' et le worktree ' + t.worktree.root : '') + '.' +
+         (t.freebuff?.chatId ? '\nFreebuff garde sa propre copie de la conversation ' + t.freebuff.chatId + ' : maestro ne touche pas à ses fichiers.' : '')
        : name === 'pause' ? (fbt
          ? 'Freebuff termine son tour en cours : un tour déjà envoyé ne s’interrompt qu’en annulant la tâche. Ensuite, rien ne lui est envoyé, ni correction ni consigne.'
          : 'Le worker s’arrête avant son prochain appel au modèle.') + '\nTu pourras reprendre, ajouter une consigne ou annuler les modifications.'
@@ -830,6 +874,16 @@
       });
       const result = await r.json();
       if (!r.ok) throw new Error(result.error || 'Action impossible');
+      if (a.name === 'delete') {
+        if (pending === a) dialog.close();
+        state.selected = null;
+        state.detail = null;
+        $('#detail').textContent = '';
+        syncHash();
+        toast('Tâche supprimée.');
+        await refreshList();
+        return;
+      }
       if (a.name === 'revert' && pending === a) {
         $('#actionText').textContent = 'Restaurés · ' + (result.reverted.join(', ') || 'aucun') + '\nPréservés · ' + (result.skipped.join(', ') || 'aucun') +
           '\nHors journal, à vérifier à la main · ' + (result.uncovered.join(', ') || 'aucun');
@@ -859,6 +913,19 @@
         if (state.tab === 'screen') await loadScreen();
         renderDetail();
       } catch { connection(false); }
+      return;
+    }
+    const opener = e.target.closest('[data-open]');
+    if (opener && state.detail) {
+      const rel = opener.dataset.open;
+      try {
+        const r = await fetch('/api/tasks/' + encodeURIComponent(state.detail.task.id) + '/open', {
+          method: 'POST', headers: { 'x-maestro': '1', 'content-type': 'application/json' }, body: JSON.stringify({ path: rel }),
+        });
+        const result = await r.json();
+        if (!r.ok) throw new Error(result.error || 'Ouverture impossible');
+        toast(rel ? 'Ouverture de ' + rel + '…' : 'Ouverture du dossier…');
+      } catch (err) { toast(err.message, true); }
       return;
     }
     const action = e.target.id === 'cancel' ? 'cancel' : e.target.dataset.action;

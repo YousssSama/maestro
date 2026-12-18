@@ -82,7 +82,8 @@ export interface MaestroConfig {
   freebuff: FreebuffConfig;
   provider: ProviderConfig;
   limits: Limits;
-  dashboard: { enabled: boolean; port: number };
+  /** openOnFirstTask : ouvre le tableau de bord dans le navigateur à la première délégation d'une session Claude, s'il n'est pas déjà ouvert. */
+  dashboard: { enabled: boolean; port: number; openOnFirstTask?: boolean };
   shell?: string;
   /** Motifs (regex) de commandes interdites en plus de la politique par défaut. */
   blockedCommands: string[];
@@ -169,7 +170,7 @@ interface FileConfig {
   requestTimeoutSec?: number;
   maxOutputTokens?: number;
   limits?: Partial<Limits>;
-  dashboard?: { enabled?: boolean; port?: number };
+  dashboard?: { enabled?: boolean; port?: number; openOnFirstTask?: boolean };
   shell?: string;
   blockedCommands?: string[];
 }
@@ -281,6 +282,7 @@ export function loadConfig(): MaestroConfig {
     dashboard: {
       enabled: envBool('MAESTRO_DASHBOARD') ?? file.dashboard?.enabled ?? true,
       port: envInt('MAESTRO_DASHBOARD_PORT') ?? file.dashboard?.port ?? 4317,
+      openOnFirstTask: envBool('MAESTRO_DASHBOARD_OPEN') ?? file.dashboard?.openOnFirstTask ?? true,
     },
     shell: process.env.MAESTRO_SHELL?.trim() || file.shell,
     blockedCommands: file.blockedCommands ?? [],
@@ -337,7 +339,7 @@ export function configTemplate(): string {
         autoFixAttempts: DEFAULT_LIMITS.autoFixAttempts,
         maxConcurrent: DEFAULT_LIMITS.maxConcurrent,
       },
-      dashboard: { enabled: true, port: 4317 },
+      dashboard: { enabled: true, port: 4317, openOnFirstTask: true },
       blockedCommands: [],
     },
     null,

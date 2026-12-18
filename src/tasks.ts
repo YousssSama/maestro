@@ -226,6 +226,26 @@ export class TaskManager extends EventEmitter {
     try { return fn(this.mustGet(full)); } finally { lease.release(); }
   }
 
+  /**
+   * Suppression définitive d'une tâche arrêtée et de tout ce que maestro en garde. Les fichiers du
+   * dossier de travail, un éventuel worktree et l'historique propre à Freebuff ne sont pas touchés.
+   */
+  delete(id: string): { id: string; workspace: string; worktree?: string; chatId?: string } {
+    this.store.reapOrphans();
+    return this.transition(id, (task) => {
+      if (ACTIVE_STATUSES.has(task.status) || this.running.has(task.id)) {
+        throw new TaskInputError(`La tâche ${task.id} est en cours : annule-la avant de la supprimer.`);
+      }
+      const batch = task.batch;
+      const waiting = batch
+        ? this.store.list().filter((o) => o.id !== task.id && o.batch?.id === batch.id && o.batch.dependsOn.includes(batch.key) && ACTIVE_STATUSES.has(o.status))
+        : [];
+      if (waiting.length) throw new TaskInputError(`${waiting.map((o) => o.id).join(', ')} attend cette tâche : attends la fin du lot.`);
+      this.store.remove(task.id);
+      return { id: task.id, workspace: task.workspace, worktree: task.worktree?.root, chatId: task.freebuff?.chatId };
+    });
+  }
+
   resume(id: string, origin = this.origin): Task {
     this.store.reapOrphans();
     return this.transition(id, (task) => {

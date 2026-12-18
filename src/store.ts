@@ -177,6 +177,11 @@ export class TaskStore {
     writeAtomic(path.join(this.dir(task.id), 'task.json'), JSON.stringify(task, null, 2));
   }
 
+  /** Supprime le dossier de la tâche : état, activité, journal, instantanés, demandes de pilotage. */
+  remove(id: string): void {
+    fs.rmSync(this.dir(id), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  }
+
   get(id: string): Task | null {
     if (!/^[\w-]+$/.test(id)) return null;
     return readJson<Task>(path.join(this.dir(id), 'task.json'));

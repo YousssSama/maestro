@@ -78,6 +78,7 @@ Tâches (sans passer par Claude)
   pause <id>                  Met une tâche en pause avant le prochain envoi au worker
   revert <id> [--dry-run] [--force]       Annule les modifications d'une tâche
   cancel <id>                 Annule une tâche en cours
+  delete <id> --yes           Supprime une tâche arrêtée et tout ce que maestro en garde (les fichiers du dossier restent)
 
 Configuration : MAESTRO_DEFAULT_PROVIDER (freebuff par défaut), MAESTRO_FREEBUFF_MODEL,
 MAESTRO_FREEBUFF_REASONING, MAESTRO_FREEBUFF_TURN_TIMEOUT ; worker API : MAESTRO_PROVIDER (deepseek|openrouter|ollama|lmstudio|custom),
@@ -93,7 +94,7 @@ function parseArgs(argv: string[]): Parsed {
   const positional: string[] = [];
   const flags: Record<string, string | boolean> = {};
   const short: Record<string, string> = { w: 'workspace', h: 'help', v: 'version' };
-  const booleans = new Set(['readonly', 'force', 'help', 'version', 'no-dashboard', 'worktree', 'dry-run', 'reviewed']);
+  const booleans = new Set(['readonly', 'force', 'help', 'version', 'no-dashboard', 'worktree', 'dry-run', 'reviewed', 'yes']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === '--') {
@@ -528,6 +529,19 @@ async function main(): Promise<number> {
       const r = manager.revert(id, Boolean(p.flags.force));
       process.stdout.write(`${r.reverted.length} fichier(s) restauré(s)${r.reverted.length ? ` : ${r.reverted.join(', ')}` : ''}\n`);
       if (r.skipped.length) process.stdout.write(`${yellow('Ignorés')} (retouche ou restauration incertaine) : ${r.skipped.join(', ')}\n`);
+      return 0;
+    }
+    case 'delete': {
+      const t = manager.get(id);
+      if (!t) throw new TaskInputError(`Tâche introuvable : ${id}`);
+      if (!p.flags.yes) {
+        process.stdout.write(`Suppression définitive de ${t.id} (« ${t.title} ») : brief, activité, journal, rapport, diff et instantanés.\n` +
+          `Les fichiers de ${t.workspace} restent. Confirme avec --yes.\n`);
+        return 1;
+      }
+      const r = manager.delete(t.id);
+      process.stdout.write(`${r.id} supprimée. Les fichiers de ${r.workspace} restent${r.worktree ? `, ainsi que le worktree ${r.worktree}` : ''}.\n` +
+        (r.chatId ? `${dim(`Freebuff garde sa propre copie de la conversation ${r.chatId}.`)}\n` : ''));
       return 0;
     }
     case 'cancel': {

@@ -12,6 +12,8 @@ import { readHolder } from './freebuff/lock.js';
 import { processAlive } from './freebuff/pty.js';
 import { resolveFreebuff } from './freebuff/resolve.js';
 import { ledgerFor } from './freebuff/worker.js';
+import { isOpenable, markDashboardSeen, type Opener, openWithSystem } from './opener.js';
+import { SandboxError, Workspace } from './workspace.js';
 import { workers } from './freebuff/pool.js';
 import { ACTIVE_STATUSES, type TaskStore } from './store.js';
 import { TaskInputError, type TaskManager } from './tasks.js';
@@ -27,6 +29,8 @@ interface DashboardOptions {
   manager?: TaskManager;
   port: number;
   quiet?: boolean;
+  /** Ouverture d'un fichier ou d'un dossier par le système (remplaçable dans les tests). */
+  open?: Opener;
 }
 
 function send(res: http.ServerResponse, status: number, body: unknown, type = 'application/json; charset=utf-8'): void {
@@ -47,6 +51,22 @@ function send(res: http.ServerResponse, status: number, body: unknown, type = 'a
  */
 export function startDashboard(o: DashboardOptions): Promise<string | null> {
   const allowedHosts = new Set([`127.0.0.1:${o.port}`, `localhost:${o.port}`]);
+  const open = o.open ?? openWithSystem;
+  let seenAt = 0;
+  const readBody = async (req: http.IncomingMessage): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; status: number; error: string }> => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      if ((size += chunk.length) > 16_384) return { ok: false, status: 413, error: 'Message trop long.' };
+      chunks.push(chunk as Buffer);
+    }
+    try {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as unknown;
+      return { ok: true, body: body && typeof body === 'object' ? (body as Record<string, unknown>) : {} };
+    } catch {
+      return { ok: false, status: 400, error: 'Message JSON invalide.' };
+    }
+  };
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -114,6 +134,11 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
       }
 
       if (req.method === 'GET' && parts[1] === 'tasks' && parts.length === 2) {
+        // Une page ouverte interroge la liste toutes les 2 s : maestro évite alors d'en ouvrir une autre.
+        if (Date.now() - seenAt > 5000) {
+          seenAt = Date.now();
+          markDashboardSeen(o.cfg.home);
+        }
         const tasks = o.store.list().map((t) => ({
           id: t.id,
           title: t.title,
@@ -224,6 +249,28 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
             : o.manager.continue(id, body.message, { origin: 'dashboard', reviewed: body.reviewed === true, reasoning: text(body.reasoning), model: text(body.model) });
           return send(res, 202, { id, status: result.status, reason: result.reason });
         }
+        if (req.method === 'POST' && parts.length === 4 && (parts[3] === 'open' || parts[3] === 'delete')) {
+          if (req.headers['x-maestro'] !== '1') return send(res, 403, { error: 'en-tête x-maestro requis' });
+          const read = await readBody(req);
+          if (!read.ok) return send(res, read.status, { error: read.error });
+          if (parts[3] === 'open') {
+            // Dossier de la tâche, ou un fichier affichable qu'elle contient (jamais un exécutable ni un script).
+            const rel = typeof read.body.path === 'string' ? read.body.path.trim() : '';
+            const ws = Workspace.open(task.workspace);
+            if (!rel) {
+              open(ws.root);
+              return send(res, 200, { opened: ws.root });
+            }
+            if (!isOpenable(rel)) return send(res, 400, { error: 'Ce type de fichier ne s’ouvre pas depuis le tableau de bord (pages, images, PDF et textes seulement).' });
+            const { abs } = ws.resolve(rel, 'read');
+            if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) return send(res, 404, { error: `Fichier introuvable : ${rel}` });
+            open(abs);
+            return send(res, 200, { opened: abs });
+          }
+          if (!o.manager) return send(res, 503, { error: 'Gestionnaire indisponible.' });
+          if (read.body.updatedAt !== task.updatedAt) return send(res, 409, { error: 'La tâche a changé. Actualise le détail.' });
+          return send(res, 200, { deleted: o.manager.delete(id) });
+        }
         if (req.method === 'POST' && parts[3] === 'cancel') {
           if (req.headers['x-maestro'] !== '1') return send(res, 403, { error: 'en-tête x-maestro requis' });
           if (!ACTIVE_STATUSES.has(task.status)) return send(res, 409, { error: 'tâche déjà terminée' });
@@ -237,7 +284,8 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
       }
       return send(res, 404, { error: 'introuvable' });
     } catch (err) {
-      return send(res, err instanceof TaskInputError || err instanceof InvalidCursor ? 409 : 500, { error: (err as Error).message });
+      const status = err instanceof SandboxError ? 400 : err instanceof TaskInputError || err instanceof InvalidCursor ? 409 : 500;
+      return send(res, status, { error: (err as Error).message });
     }
   });
 
@@ -251,5 +299,27 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
       if (o.quiet) server.unref();
       resolve(`http://127.0.0.1:${o.port}`);
     });
+  });
+}
+
+/** Tableau de bord déjà servi par un autre processus maestro sur ce port (session Claude voisine). */
+export function probeDashboard(port: number, timeoutMs = 1500): Promise<string | null> {
+  const url = `http://127.0.0.1:${port}`;
+  return new Promise((resolve) => {
+    const req = http.get(`${url}/api/capabilities`, { timeout: timeoutMs }, (res) => {
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', (c: string) => { if (data.length < 200_000) data += c; });
+      res.on('end', () => {
+        try {
+          const v = JSON.parse(data) as { freebuff?: unknown; dashboard?: unknown };
+          resolve(res.statusCode === 200 && v.freebuff ? url : null);
+        } catch {
+          resolve(null);
+        }
+      });
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve(null));
   });
 }

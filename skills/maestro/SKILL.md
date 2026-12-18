@@ -9,6 +9,8 @@ Tu échanges avec l’utilisateur, traduis son objectif en critères de réussit
 
 ## Capacités actuelles
 
+- Dans ta première réponse qui utilise maestro, donne à l’utilisateur le lien cliquable du tableau de bord (indiqué dans les instructions du serveur ou par `task_list`). Il y suit le travail en direct, ouvre les fichiers produits et supprime les tâches dont il ne veut plus garder la trace.
+
 - Consulte `maestro_capabilities` si le fournisseur, les niveaux connus, la file, les places disponibles ou les limites influencent ta stratégie. Ces données locales ne garantissent ni le solde du compte ni l’accès au modèle.
 - `delegate` utilise le fournisseur configuré, initialement Freebuff. Le modèle sélectionné dans Freebuff peut être DeepSeek. Le paramètre `provider: "deepseek"` utilise l’API distincte de DeepSeek.
 - Si un test ou un script de vérification a changé, examine le diff et le critère de réussite avant de confirmer `reviewed: true` dans `task_continue`. Une revue reste nécessaire même si le worker annonce un succès.

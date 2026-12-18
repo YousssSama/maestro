@@ -376,6 +376,7 @@ Par ordre de priorité : variables d'environnement, puis `~/.maestro/config.json
 | `DEEPSEEK_API_KEY` / `OPENROUTER_API_KEY` / `MAESTRO_API_KEY` | clé API | — |
 | `MAESTRO_MAX_STEPS` · `MAESTRO_TASK_TIMEOUT` · `MAESTRO_AUTOFIX` | budgets du worker API | 60 · 1800 s · 2 |
 | `MAESTRO_DASHBOARD` / `MAESTRO_DASHBOARD_PORT` | tableau de bord intégré au serveur MCP | activé / 4317 |
+| `MAESTRO_DASHBOARD_OPEN` | ouvrir le tableau de bord à la première délégation d’une session Claude, s’il n’est pas déjà affiché (`dashboard.openOnFirstTask`) | oui |
 | `MAESTRO_HOME` · `MAESTRO_WORKSPACE` | dossier de maestro · dossier de travail par défaut | `~/.maestro` · dossier courant |
 
 **Exemple de `~/.maestro/config.json` :**
@@ -405,7 +406,14 @@ Aucune bascule automatique n'existe : si Freebuff est bloqué, la tâche s'arrê
 
 ## 8. Tableau de bord et CLI
 
-Le serveur MCP démarre le tableau de bord sur **http://127.0.0.1:4317** (ou `node dist/cli.js dashboard`) :
+Le serveur MCP démarre le tableau de bord sur **http://127.0.0.1:4317** (ou `node dist/cli.js dashboard`).
+À la première délégation d'une session Claude, maestro l'ouvre dans ton navigateur sur la tâche en cours, sauf
+s'il est déjà affiché quelque part (`dashboard.openOnFirstTask: false` ou `MAESTRO_DASHBOARD_OPEN=0` pour ne pas
+l'ouvrir). Claude reçoit aussi le lien et le donne dans sa première réponse qui utilise maestro.
+
+- L’en-tête affiche les profils Freebuff, les fenêtres disponibles, les quotas Claude et l’heure de dernière synchronisation. Un clic sur un profil occupé ouvre sa tâche. Les compteurs « Tokens API » et « Coût API » n’apparaissent qu’avec un worker API payant : Freebuff n’en consomme pas.
+- **Ouvrir** : une page, une image, un PDF ou un texte produit par la tâche s’ouvre avec ton application par défaut (une page HTML dans ton navigateur), depuis le Rapport, le Diff ou l’Activité. « Ouvrir le dossier » montre le dossier de travail. Les scripts et exécutables ne s’ouvrent pas d’un clic. Les adresses web citées par le worker sont cliquables.
+- **Supprimer…** efface une tâche arrêtée et tout ce que maestro en garde (brief, activité, journal, rapport, diff, instantanés). Les fichiers du dossier de travail restent, et Freebuff garde sa propre copie de la conversation. Réservé à toi : aucun outil MCP ne supprime de tâche (`maestro delete <id> --yes` en CLI).
 
 - L’en-tête affiche les profils Freebuff, les fenêtres disponibles, les quotas Claude et l’heure de dernière synchronisation. Un clic sur un profil occupé ouvre sa tâche.
 - Recherche par titre, dossier, identifiant de tâche ou de lot. Les alertes peuvent être marquées comme lues sans lever la revue.
@@ -457,6 +465,7 @@ maestro freebuff models          modèles proposés (menu /model ouvert puis ref
 maestro tasks | show <id> | diff <id> [chemin] | cancel <id>
 maestro resume <id> | continue <id> "<msg>" [--reviewed] [--reasoning niveau] [--model id] | revert <id> [--dry-run] [--force]
 maestro pause <id>               pause avant le prochain envoi au worker
+maestro delete <id> --yes        supprime une tâche arrêtée et son suivi (les fichiers du dossier restent)
 maestro doctor | init | install-skill | dashboard | mcp
 ```
 
