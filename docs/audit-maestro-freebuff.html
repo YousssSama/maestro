@@ -75,7 +75,7 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 <header class="hero"><div class="eyebrow">Audit du 18 décembre 2026 · v0.2.0</div><h1>Maestro et Freebuff</h1>
 <p>Windows · branche main · base Git <code>63742dd</code> et modifications locales</p>
 <p><strong>Archive.</strong> Les 78 contrôles décrivent la version auditée. Le chapitre 14 présente le suivi des corrections sur la copie de travail. Consulte aussi le <a href="../README.md">README actuel</a> et <code>maestro capabilities</code> pour l’état local.</p>
-<p><a class="follow-link" href="#c14">Suivi des 30 améliorations · 3 validées · 21 partielles · 6 à faire ↓</a></p>
+<p><a class="follow-link" href="#c14">Suivi des 30 améliorations · 8 validées · 18 partielles · 4 à faire ↓</a></p>
 <div class="metrics"><div class="metric"><b>11</b>Présents</div><div class="metric"><b>31</b>Partiels</div><div class="metric"><b>35</b>Absents</div><div class="metric"><b>1</b>À confirmer</div></div></header>
 <section id="lookup"><h2>Explorer les 78 contrôles</h2>
 <div class="filters"><label>Rechercher<input id="query" type="search" placeholder="Ex. MCP, écran, annulation…"></label>
@@ -816,15 +816,15 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 </section>
 <section class="level2" id="c14">
 <h2>14. Trente améliorations à prioriser</h2>
-<p><strong>Suivi du 18 décembre 2026</strong> · Windows · base Git <code>1ec8e19</code> avec les modifications locales.</p>
-<p>✅ <strong>3 validées</strong> · ◐ <strong>21 partielles</strong> · ☐ <strong>6 à faire</strong></p>
+<p><strong>Suivi du 18 décembre 2026</strong> · Windows · base Git <code>6141f19</code>.</p>
+<p>✅ <strong>8 validées</strong> · ◐ <strong>18 partielles</strong> · ☐ <strong>4 à faire</strong></p>
 <p>La coche verte indique que le critère est rempli et vérifié. Un point partiel a déjà une partie du comportement attendu. La colonne de suivi précise ce qui manque et renvoie au code ou au test correspondant. Les colonnes d’origine conservent les constats et les demandes de l’audit.</p>
-<p>Les 14 tests ciblés ont réussi en local. Les scénarios Freebuff utilisent un faux binaire dans un vrai pseudo-terminal Windows. Aucune session réelle n’a été ouverte pour cette vérification.</p>
+<p>La suite locale compte 128 tests réussis et un scénario réel désactivé. Les profils simultanés et le lot de cinq tâches dont une bloquée ont été vérifiés. La disponibilité simultanée sur le compte dépend du fournisseur. Les scénarios Freebuff utilisent un faux binaire dans un vrai pseudo-terminal Windows. Aucune session réelle n’a été ouverte pour cette vérification.</p>
 <div class="follow-filters" role="group" aria-label="Filtrer les améliorations par état" hidden>
 <button type="button" data-follow="all" aria-pressed="true">Toutes (30)</button>
-<button type="button" data-follow="done" aria-pressed="false">Validées (3)</button>
-<button type="button" data-follow="partial" aria-pressed="false">Partielles (21)</button>
-<button type="button" data-follow="todo" aria-pressed="false">À faire (6)</button>
+<button type="button" data-follow="done" aria-pressed="false">Validées (8)</button>
+<button type="button" data-follow="partial" aria-pressed="false">Partielles (18)</button>
+<button type="button" data-follow="todo" aria-pressed="false">À faire (4)</button>
 <span id="follow-count" role="status">30 sur 30</span>
 </div>
 <section id="p0--prévenir-les-pertes-de-données-et-les-actions-indésirables" class="level3">
@@ -848,13 +848,13 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 <tr id="amelioration-02" data-progress="partial">
 <td><a href="#amelioration-02" aria-label="Amélioration 02">02</a></td>
 <td><strong>Retouche entre deux passes.</strong> Une édition humaine d’un fichier capturé peut être réattribuée à la tâche lors de la reprise.</td>
-<td><span class="track part">◐ Partiel</span>La reprise vérifie les empreintes avant la mise en file et sous verrou. Le conflit est signalé, sans historique dédié ni attribution fiable des éditions simultanées.<a class="evidence" href="../test/tasks.e2e.test.ts#L66">Test de reprise</a></td>
+<td><span class="track part">◐ Partiel</span>La reprise vérifie les empreintes avant la mise en file et sous verrou. Le conflit est signalé, sans historique dédié ni attribution fiable des éditions simultanées.<a class="evidence" href="../test/tasks.e2e.test.ts#L132">Test de reprise</a></td>
 <td>Comparer les empreintes avant <a href="../src/tasks.ts#L171">la continuation</a>. Enregistrer les conflits et limiter les restaurations aux changements attribuables au worker. Ne pas écraser un changement extérieur pendant un autre travail.</td>
 </tr>
 <tr id="amelioration-03" data-progress="done">
 <td><a href="#amelioration-03" aria-label="Amélioration 03">03</a></td>
 <td><strong>Fichier créé avant blocage, reproduit.</strong> Dans un dossier sans Git, <code>@write a.txt start</code> suivi de <code>@paywall</code> laisse <code>a.txt</code> présent, <code>files=[]</code>, <code>otherChanges=[]</code>, zéro tour et aucun <code>turn_end</code>.</td>
-<td><span class="track ok">✅ Validé</span>Le scénario sans Git conserve le fichier créé avant blocage dans le diff. Le tour est compté, <code>turn_end</code> signale le blocage et le fichier peut être annulé.<a class="evidence" href="../test/freebuff.e2e.test.ts#L163">Test de blocage</a></td>
+<td><span class="track ok">✅ Validé</span>Le scénario sans Git conserve le fichier créé avant blocage dans le diff. Le tour est compté, <code>turn_end</code> signale le blocage et le fichier peut être annulé.<a class="evidence" href="../test/freebuff.e2e.test.ts#L218">Test de blocage</a></td>
 <td>Garantir <a href="../src/freebuff/worker.ts#L197">le bilan après chaque tour commencé</a>, même sur exception. Arrêter les écritures avant l’instantané final. Vérifier le diff et l’annulation du fichier sur disque.</td>
 </tr>
 <tr id="amelioration-04" data-progress="partial">
@@ -866,7 +866,7 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 <tr id="amelioration-05" data-progress="partial">
 <td><a href="#amelioration-05" aria-label="Amélioration 05">05</a></td>
 <td><strong>Commandes et réseau.</strong> Freebuff contrôle ses outils. Le filtrage de Maestro intervient après coup. La commande de vérification est aussi exécutée directement.</td>
-<td><span class="track part">◐ Partiel</span>Maestro filtre <code>verify</code> et le refuse en lecture seule. Les commandes internes de Freebuff restent contrôlées après coup. Les scripts et le réseau restent à isoler.<a class="evidence" href="../test/tasks.e2e.test.ts#L50">Test de vérification</a></td>
+<td><span class="track part">◐ Partiel</span>Maestro filtre <code>verify</code> et le refuse en lecture seule. Les commandes internes de Freebuff restent contrôlées après coup. Les scripts et le réseau restent à isoler.<a class="evidence" href="../test/tasks.e2e.test.ts#L116">Test de vérification</a></td>
 <td>Isoler l’exécution avec droits minimaux, accès réseau maîtrisé et périmètre de fichiers restreint. Réserver publication, déploiement et écritures distantes à une autorisation explicite. Appliquer le contrôle à <a href="../src/verify.ts#L20">verify</a> et aux scripts appelés.</td>
 </tr>
 <tr id="amelioration-06" data-progress="partial">
@@ -878,13 +878,13 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 <tr id="amelioration-07" data-progress="partial">
 <td><a href="#amelioration-07" aria-label="Amélioration 07">07</a></td>
 <td><strong>Contenus sensibles en clair.</strong> Écran, brief, texte d’erreur, paramètres imbriqués et certaines commandes peuvent atteindre le disque ou le tableau sans masquage uniforme.</td>
-<td><span class="track part">◐ Partiel</span>Les événements, champs imbriqués et réponses du tableau sont filtrés. Les briefs et historiques persistés peuvent encore contenir des secrets.<a class="evidence" href="../src/store.ts#L143">Stockage local</a></td>
+<td><span class="track part">◐ Partiel</span>Les événements, champs imbriqués et réponses du tableau sont filtrés. Les briefs et historiques persistés peuvent encore contenir des secrets.<a class="evidence" href="../src/store.ts#L152">Stockage local</a></td>
 <td>Appliquer une politique commune de minimisation avant persistance et affichage, y compris sur <a href="../src/freebuff/worker.ts#L48">les captures</a>, les réponses HTTP et les éventuels webhooks. Tester avec de faux secrets.</td>
 </tr>
 <tr id="amelioration-08" data-progress="partial">
 <td><a href="#amelioration-08" aria-label="Amélioration 08">08</a></td>
 <td><strong>Entrée envoyée après un changement d’écran.</strong> Un écran bloquant peut apparaître pendant les délais entre contrôle, collage et validation.</td>
-<td><span class="track part">◐ Partiel</span>Une invite bloquante apparue après le collage empêche la validation. Certains écrans inconnus restent acceptés si la barre du modèle est visible.<a class="evidence" href="../test/freebuff.e2e.test.ts#L155">Test de l’invite tardive</a></td>
+<td><span class="track part">◐ Partiel</span>Une invite bloquante apparue après le collage empêche la validation. Certains écrans inconnus restent acceptés si la barre du modèle est visible.<a class="evidence" href="../test/freebuff.e2e.test.ts#L210">Test de l’invite tardive</a></td>
 <td><a href="../src/freebuff/session.ts#L265">Recontrôler l’état avant chaque touche engageante</a>, y compris dans <code>/model</code> et à la fermeture. Sur écran indéterminé, suspendre sans confirmer. Tester l’apparition tardive d’une invite.</td>
 </tr>
 </tbody>
@@ -905,49 +905,49 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 <tr id="amelioration-09" data-progress="done">
 <td><a href="#amelioration-09" aria-label="Amélioration 09">09</a></td>
 <td><strong>Un statut réussi peut masquer un incident.</strong> Le test d’écriture hors dossier attend même <code>done</code>.</td>
-<td><span class="track ok">✅ Validé</span>Un incident critique déclenche « Revue requise » même si le worker termine. Le tableau le classe dans « À regarder » et l’exclut des réussites.<a class="evidence" href="../assets/dashboard.html#L297">Filtres du tableau</a></td>
+<td><span class="track ok">✅ Validé</span>Un incident critique déclenche « Revue requise » même si le worker termine. Le tableau le classe dans « À regarder » et l’exclut des réussites.<a class="evidence" href="../assets/dashboard.html#L370">Filtres du tableau</a></td>
 <td>Séparer réussite technique, vérification et décision de sécurité. Afficher « revue requise » si une règle critique est enfreinte. Inclure ces tâches dans <a href="../assets/dashboard.html#L225">le filtre des problèmes</a>.</td>
 </tr>
 <tr id="amelioration-10" data-progress="partial">
 <td><a href="#amelioration-10" aria-label="Amélioration 10">10</a></td>
 <td><strong>Vérification facultative.</strong> Sans commande, le statut réussi ne prouve pas que le code fonctionne. Un worker peut aussi modifier le script de test.</td>
-<td><span class="track part">◐ Partiel</span>Le rapport indique « Non vérifié » en l’absence de contrôle. Les changements apportés aux tests et aux scripts restent à vérifier indépendamment.<a class="evidence" href="../src/report.ts#L103">Rapport</a></td>
+<td><span class="track part">◐ Partiel</span>Les deux workers comparent les empreintes des fichiers et suspendent la vérification si un test ou un script reconnu change. Les contrôles restent heuristiques et les critères d’acceptation externes restent à fournir.<a class="evidence" href="../src/changeaudit.ts">Contrôle indépendant</a></td>
 <td>Afficher « non vérifié » si aucun contrôle n’a tourné. Vérifier les changements des tests et scripts. Conserver des critères d’acceptation indépendants pour les tâches importantes.</td>
 </tr>
 <tr id="amelioration-11" data-progress="partial">
 <td><a href="#amelioration-11" aria-label="Amélioration 11">11</a></td>
 <td><strong>Résultats d’outils surévalués.</strong> Le rapport Freebuff déclare des succès sans preuve individuelle.</td>
-<td><span class="track part">◐ Partiel</span>Les sorties Freebuff portent la valeur <code>ok: null</code> et apparaissent comme observées. Il manque la preuve de succès ou d’échec pour chaque outil.<a class="evidence" href="../src/freebuff/worker.ts#L263">Événements des outils</a></td>
+<td><span class="track part">◐ Partiel</span>Les sorties Freebuff portent la valeur <code>ok: null</code> et apparaissent comme observées. Il manque la preuve de succès ou d’échec pour chaque outil.<a class="evidence" href="../src/freebuff/worker.ts#L286">Événements des outils</a></td>
 <td>Remplacer le <a href="../src/freebuff/worker.ts#L229">succès systématique</a> par succès, échec ou inconnu. Distinguer outil demandé et exécution attestée.</td>
 </tr>
-<tr id="amelioration-12" data-progress="partial">
+<tr id="amelioration-12" data-progress="done">
 <td><a href="#amelioration-12" aria-label="Amélioration 12">12</a></td>
 <td><strong>Annulation au-delà de 15 s, reproduite.</strong></td>
-<td><span class="track part">◐ Partiel</span>L’attente locale tient compte de la libération des verrous. Le délai de 15 s, le contrôle des descendants sur annulation explicite et le code 3 restent à valider ou implémenter.<a class="evidence" href="../src/cli.ts#L439">Annulation en CLI</a></td>
+<td><span class="track ok">✅ Validé</span>L’annulation explicite du faux Freebuff qui ignore Échap termine en moins de 15 secondes sur Windows. Le test vérifie l’enfant, le diff et la libération du profil. Un test CLI multiprocessus vérifie le code 3.<a class="evidence" href="../test/cli.parallel.test.ts">Annulation en CLI</a></td>
 <td>Réserver une partie du délai à la fermeture. Refuser de présenter une demande d’arrêt comme une fin confirmée. Sortir avec le code 3 et vérifier les descendants.</td>
 </tr>
 <tr id="amelioration-13" data-progress="partial">
 <td><a href="#amelioration-13" aria-label="Amélioration 13">13</a></td>
 <td><strong>Reprise ambiguë après blocage.</strong> Un message envoyé sans bilan peut être rejoué.</td>
-<td><span class="track part">◐ Partiel</span>Le bilan distingue un blocage avant et après envoi. Il manque un identifiant durable par tour et une réconciliation après interruption brutale.<a class="evidence" href="../src/freebuff/worker.ts#L302">Bilan de tour</a></td>
+<td><span class="track part">◐ Partiel</span>Le numéro de tour, la position dans la conversation et l’empreinte du message sont persistés avant Entrée. La reprise retrouve une réponse complète sans renvoi et suspend les cas incertains. Reste à qualifier un arrêt brutal du vrai client à chaque étape.<a class="evidence" href="../src/recovery.ts">Reprise locale</a></td>
 <td>Sauvegarder les états préparé, envoyé, confirmé et terminé avec un identifiant par tour. Avant relance, réconcilier la conversation et les fichiers.</td>
 </tr>
-<tr id="amelioration-14" data-progress="todo">
+<tr id="amelioration-14" data-progress="partial">
 <td><a href="#amelioration-14" aria-label="Amélioration 14">14</a></td>
 <td><strong>Profil partagé et projets homonymes.</strong> Deux chemins terminés par <code>app</code> produisent la même racine de chats, vérifié localement.</td>
-<td><span class="track no">☐ À faire</span>Les conversations restent regroupées par nom de dossier. Il faut vérifier le chemin réel et refuser les associations ambiguës.<a class="evidence" href="../src/freebuff/resolve.ts#L34">Dossier de conversation</a></td>
+<td><span class="track part">◐ Partiel</span>Les profils ont des répertoires distincts et les reprises conservent le profil initial. Deux projets homonymes ont été testés simultanément. Plusieurs nouvelles conversations bloquent l’envoi. L’association au chemin réel reste à confirmer dans le client officiel.<a class="evidence" href="../test/freebuff.e2e.test.ts#L264">Profils et conversations</a></td>
 <td>Tester et valider l’association entre tâche, chemin réel et conversation. Échouer clairement en cas de plusieurs conversations candidates. Ne pas dupliquer de secrets pour tenter d’augmenter le quota.</td>
 </tr>
 <tr id="amelioration-15" data-progress="partial">
 <td><a href="#amelioration-15" aria-label="Amélioration 15">15</a></td>
 <td><strong>Verrous et reprise après crash.</strong> Les verrous sont liés au répertoire Maestro. Une lecture partielle peut faire paraître un verrou vide.</td>
-<td><span class="track part">◐ Partiel</span>Le verrou du dossier résiste à une lecture incomplète. Le verrou Freebuff reste distinct. Il manque la publication atomique et les essais multiprocessus sur racines imbriquées.<a class="evidence" href="../src/freebuff/lock.ts#L72">Verrou Freebuff</a></td>
+<td><span class="track part">◐ Partiel</span>Les verrous sont publiés atomiquement. Deux processus sur des racines imbriquées, l’annulation en attente et la récupération d’un verrou orphelin sont testés. Des répertoires Maestro différents et la réutilisation d’un PID restent des limites.<a class="evidence" href="../test/cli.parallel.test.ts">Test multiprocessus</a></td>
 <td>Tester plusieurs processus, propriétaire vivant, verrou incomplet, annulation en file et racines imbriquées. Utiliser une identité de propriétaire et une publication atomique. <a href="../src/freebuff/lock.ts#L75">Verrou actuel</a>.</td>
 </tr>
 <tr id="amelioration-16" data-progress="partial">
 <td><a href="#amelioration-16" aria-label="Amélioration 16">16</a></td>
 <td><strong>Worktrees oubliés ou supprimés malgré des retouches.</strong> La validation du modèle arrive après leur création. L’annulation supprime le worktree entier.</td>
-<td><span class="track part">◐ Partiel</span>Le modèle est validé avant création et les retouches détectées empêchent la suppression. Restent le nettoyage après démarrage raté et la prévisualisation.<a class="evidence" href="../test/freebuff.e2e.test.ts#L304">Test du worktree</a></td>
+<td><span class="track part">◐ Partiel</span>Le modèle est contrôlé avant création. Les retouches détectées empêchent la suppression et l’aperçu indique le worktree concerné. Le nettoyage après échec de démarrage reste à compléter.<a class="evidence" href="../src/tasks.ts#L390">Aperçu et restauration</a></td>
 <td>Valider avant <a href="../src/tasks.ts#L104">la création</a>, restaurer sur échec de démarrage et avertir si quelqu’un a modifié le worktree après la tâche. Ajouter une prévisualisation de l’annulation.</td>
 </tr>
 <tr id="amelioration-17" data-progress="partial">
@@ -959,19 +959,19 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 <tr id="amelioration-18" data-progress="todo">
 <td><a href="#amelioration-18" aria-label="Amélioration 18">18</a></td>
 <td><strong>Diagnostic ambigu et options silencieuses.</strong> <code>doctor --probe</code> peut réussir sans essai réel.</td>
-<td><span class="track no">☐ À faire</span><code>capabilities</code> décrit les réglages locaux. Il reste à valider les options de <code>doctor</code>, détailler les diagnostics et tester les six codes de sortie.<a class="evidence" href="../src/cli.ts#L76">Analyse des options</a></td>
+<td><span class="track no">☐ À faire</span><code>capabilities</code> décrit les réglages locaux. Il reste à valider les options de <code>doctor</code>, détailler les diagnostics et tester les six codes de sortie.<a class="evidence" href="../src/cli.ts#L88">Analyse des options</a></td>
 <td>Rejeter les options inconnues. Ajouter des codes typés, un mode JSON et un rapport de diagnostic par mécanisme. Couvrir les six sorties par test de la CLI.</td>
 </tr>
 <tr id="amelioration-19" data-progress="todo">
 <td><a href="#amelioration-19" aria-label="Amélioration 19">19</a></td>
 <td><strong>Activité manquante ou corrompue.</strong> Les erreurs d’écriture du journal peuvent être ignorées.</td>
-<td><span class="track no">☐ À faire</span>Les erreurs d’écriture des événements peuvent rester silencieuses. Il manque un curseur durable, un décodage continu et un signalement des données invalides.<a class="evidence" href="../src/tasks.ts#L385">Écriture des événements</a></td>
+<td><span class="track no">☐ À faire</span>Les erreurs d’écriture des événements peuvent rester silencieuses. Il manque un curseur durable, un décodage continu et un signalement des données invalides.<a class="evidence" href="../src/tasks.ts#L481">Écriture des événements</a></td>
 <td>Rendre la dégradation visible, conserver un curseur durable, gérer l’encodage entre lectures et distinguer le bruit des erreurs de format. <a href="../src/tasks.ts#L333">Écriture actuelle</a>.</td>
 </tr>
 <tr id="amelioration-20" data-progress="partial">
 <td><a href="#amelioration-20" aria-label="Amélioration 20">20</a></td>
 <td><strong>Validation incomplète du modèle et du coût.</strong> Un libellé transitoire, un modèle demandé et un modèle utilisé peuvent différer.</td>
-<td><span class="track part">◐ Partiel</span>Le modèle observé et la réflexion sont relevés. Les écarts de modèle, le consentement avant repli payant et l’origine de chaque coût ou quota restent à couvrir.<a class="evidence" href="../src/freebuff/worker.ts#L171">Modèle observé</a></td>
+<td><span class="track part">◐ Partiel</span>Le modèle observé et la réflexion sont relevés. Les écarts de modèle, le consentement avant repli payant et l’origine de chaque coût ou quota restent à couvrir.<a class="evidence" href="../src/freebuff/worker.ts#L177">Modèle observé</a></td>
 <td>Distinguer modèle souhaité, observé et inconnu. Signaler toute divergence. Demander l’accord avant une bascule payante. Identifier la source de chaque coût et quota.</td>
 </tr>
 </tbody>
@@ -992,49 +992,49 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 <tr id="amelioration-21" data-progress="partial">
 <td><a href="#amelioration-21" aria-label="Amélioration 21">21</a></td>
 <td><strong>Écran brut facultatif</strong></td>
-<td><span class="track part">◐ Partiel</span>L’écran et sa route HTTP sont désactivés par défaut. Le diagnostic reste disponible sur demande. Le mode <code>on-block</code> et la purge automatique manquent.<a class="evidence" href="../test/freebuff.e2e.test.ts#L55">Test du tableau</a></td>
+<td><span class="track part">◐ Partiel</span>L’écran et sa route HTTP sont désactivés par défaut. Le diagnostic reste disponible sur demande. Le mode <code>on-block</code> et la purge automatique manquent.<a class="evidence" href="../test/freebuff.e2e.test.ts#L57">Test du tableau</a></td>
 <td>Appliquer les trois modes du chapitre 12 et vérifier qu’aucune publicité du terminal ne se retrouve dans les vues de travail de Maestro.</td>
 </tr>
-<tr id="amelioration-22" data-progress="partial">
+<tr id="amelioration-22" data-progress="done">
 <td><a href="#amelioration-22" aria-label="Amélioration 22">22</a></td>
 <td><strong>Alertes actionnables</strong></td>
-<td><span class="track part">◐ Partiel</span>Le tableau affiche le motif, le diff et l’action d’annulation. Le marquage comme lu et la reprise depuis l’alerte restent à ajouter.<a class="evidence" href="../assets/dashboard.html#L419">Détail de tâche</a></td>
+<td><span class="track ok">✅ Validé</span>La fiche permet de consulter le motif, le diff et les contrôles, marquer un incident comme lu, reprendre, envoyer une consigne ou arrêter le worker. Lire une alerte ne confirme aucune revue ou dépense.<a class="evidence" href="../src/dashboard.ts">Actions protégées</a></td>
 <td>Boutons pour consulter le motif, marquer comme lu, reprendre après intervention, annuler et consulter le diff. Ne jamais valider automatiquement un achat ou une connexion.</td>
 </tr>
-<tr id="amelioration-23" data-progress="partial">
+<tr id="amelioration-23" data-progress="done">
 <td><a href="#amelioration-23" aria-label="Amélioration 23">23</a></td>
 <td><strong>Navigation entre tâches</strong></td>
-<td><span class="track part">◐ Partiel</span>Le défilement est conservé et le détail est réinitialisé. Il reste à écarter les réponses tardives, vider les vues précédentes et préserver les panneaux ouverts.<a class="evidence" href="../assets/dashboard.html#L451">Actualisation du détail</a></td>
+<td><span class="track ok">✅ Validé</span>Les changements de sélection vident le détail, le diff et l’écran. Les réponses périmées sont écartées. Le défilement et les panneaux dépliés sont conservés à l’actualisation. Vérifié dans Chromium avec des réponses de diff inversées.<a class="evidence" href="../assets/dashboard.html#L604">Navigation du tableau</a></td>
 <td>Ignorer les réponses réseau devenues obsolètes et vider <a href="../assets/dashboard.html#L374">les données de l’ancienne sélection</a>. Conserver le défilement et les panneaux dépliés lors des rafraîchissements.</td>
 </tr>
-<tr id="amelioration-24" data-progress="todo">
+<tr id="amelioration-24" data-progress="done">
 <td><a href="#amelioration-24" aria-label="Amélioration 24">24</a></td>
 <td><strong>Tableau déconnecté</strong></td>
-<td><span class="track no">☐ À faire</span>Il manque un indicateur de connexion, la date de dernière actualisation réussie et un retour visible en cas d’échec de l’annulation.<a class="evidence" href="../assets/dashboard.html#L513">Action d’annulation</a></td>
+<td><span class="track ok">✅ Validé</span>Le tableau affiche la connexion, la dernière actualisation réussie et les échecs d’annulation. Le refus d’une action a été vérifié dans Chromium en formats ordinateur et mobile.<a class="evidence" href="../assets/dashboard.html#L278">Connexion et erreurs</a></td>
 <td>Afficher la dernière actualisation, l’état de connexion et les erreurs d’annulation. Aujourd’hui certaines exceptions réseau sont absorbées.</td>
 </tr>
 <tr id="amelioration-25" data-progress="todo">
 <td><a href="#amelioration-25" aria-label="Amélioration 25">25</a></td>
 <td><strong>Moins de lectures répétées</strong></td>
-<td><span class="track no">☐ À faire</span>L’historique est encore relu intégralement. Il reste à paginer les tâches et événements et à diffuser seulement les changements.<a class="evidence" href="../src/store.ts#L190">Lecture du journal</a></td>
+<td><span class="track no">☐ À faire</span>L’historique est encore relu intégralement. Il reste à paginer les tâches et événements et à diffuser seulement les changements.<a class="evidence" href="../src/store.ts#L199">Lecture du journal</a></td>
 <td>Remplacer les requêtes simultanées par des flux incrémentaux. Paginer les événements et les tâches. Éviter de relire <a href="../src/store.ts#L187">tout le journal</a> et de recalculer tous les diffs à chaque rafraîchissement.</td>
 </tr>
 <tr id="amelioration-26" data-progress="partial">
 <td><a href="#amelioration-26" aria-label="Amélioration 26">26</a></td>
 <td><strong>Données utiles pour économiser les tokens</strong></td>
-<td><span class="track part">◐ Partiel</span>Les tokens API et les limites Claude sont distincts. Les quotas ne mesurent pas les tokens Opus économisés. Le temps humain, les réussites au premier essai et les comparaisons manquent.<a class="evidence" href="../src/claudeusage.ts#L55">Mesure des quotas</a></td>
+<td><span class="track part">◐ Partiel</span>Le tableau distingue compteurs API, quotas Claude, corrections et longueur des rapports. La CLI compare deux essais avec les compteurs Claude si disponibles. Il reste à mesurer le temps humain et la réussite au premier essai.<a class="evidence" href="../src/measure.ts">Comparaison locale</a></td>
 <td>Distinguer tokens API mesurés, tokens Opus inconnus, temps humain, nombre de corrections et taux de réussite au premier essai. Ajouter une comparaison sur des tâches équivalentes.</td>
 </tr>
 <tr id="amelioration-27" data-progress="todo">
 <td><a href="#amelioration-27" aria-label="Amélioration 27">27</a></td>
 <td><strong>Gestion des données locales</strong></td>
-<td><span class="track no">☐ À faire</span>Il manque un inventaire de l’espace utilisé, un nettoyage avec aperçu des pertes de restauration et une déduplication entre tâches.<a class="evidence" href="../src/store.ts#L126">Stockage par tâche</a></td>
+<td><span class="track no">☐ À faire</span>Il manque un inventaire de l’espace utilisé, un nettoyage avec aperçu des pertes de restauration et une déduplication entre tâches.<a class="evidence" href="../src/store.ts#L135">Stockage par tâche</a></td>
 <td>Montrer la taille des sauvegardes et des traces, offrir un nettoyage avec aperçu et avertir si cela retire une possibilité d’annulation. Réduire les copies répétées entre tâches.</td>
 </tr>
-<tr id="amelioration-28" data-progress="partial">
+<tr id="amelioration-28" data-progress="done">
 <td><a href="#amelioration-28" aria-label="Amélioration 28">28</a></td>
 <td><strong>Cohérence CLI, skill et MCP</strong></td>
-<td><span class="track part">◐ Partiel</span>Le MCP distingue les relances par fournisseur et le rôle des fichiers de contexte. Le skill précise la reprise et la lecture seule. L’aide CLI présente encore <code>--context</code> comme un préchargement.<a class="evidence" href="../src/cli.ts#L58">Aide CLI</a></td>
+<td><span class="track ok">✅ Validé</span>Le skill, la CLI et le MCP distinguent fichiers indiqués à Freebuff et contenu transmis en API, lecture seule et reprise. Les relances par défaut sont indiquées selon le fournisseur.<a class="evidence" href="../src/cli.ts">Aide CLI</a></td>
 <td>Indiquer trois corrections Freebuff contre deux API dans <a href="../src/mcp.ts#L96">la description MCP</a>. La liste des fichiers Freebuff est une instruction de lecture. Elle ne précharge pas leur contenu. Corriger la promesse de reprise et la description de la lecture seule.</td>
 </tr>
 <tr id="amelioration-29" data-progress="partial">
@@ -1046,7 +1046,7 @@ input,select,button{display:block;font:15px "Segoe UI",system-ui,sans-serif;back
 <tr id="amelioration-30" data-progress="partial">
 <td><a href="#amelioration-30" aria-label="Amélioration 30">30</a></td>
 <td><strong>Rapport de fin pour Opus et l’utilisateur</strong></td>
-<td><span class="track part">◐ Partiel</span>Le rapport regroupe fichiers, vérifications et alertes. Il reste à expliciter les décisions, exporter une version expurgée et proposer la revue fichier par fichier avant application.<a class="evidence" href="../src/report.ts#L56">Rapport de fin</a></td>
+<td><span class="track part">◐ Partiel</span>La fiche présente les décisions, propositions, corrections et risques. Les rapports MCP ont deux formats et le diff accepte un chemin. L’export dédié et la revue interactive avant application du patch restent à développer.<a class="evidence" href="../src/report.ts">Rapports</a></td>
 <td>Résumer objectif, décisions prises, fichiers, vérifications et risques résiduels. Ajouter un export expurgé et une vue de revue par fichier avant application du patch.</td>
 </tr>
 </tbody>

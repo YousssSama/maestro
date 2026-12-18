@@ -428,10 +428,18 @@ retransmet alors le terminal, publicités comprises, avec masquage des secrets r
 ```text
 maestro run "<brief>" [-w dossier] [--verify "npm test"] [--provider freebuff|deepseek|…] [--worktree]
                       [--turn-timeout 600] [--readonly] [--model id] [--context a.ts,b.ts]
+                      [--alternatives 2|3|4] [--reasoning adaptive|auto|instant|balanced|high|max|ultra]
 maestro capabilities             capacités locales en JSON
+maestro status                   profils Freebuff et tâches récentes
+maestro freebuff login <n>       connexion interactive du profil
+maestro freebuff unblock <n>     réactivation après intervention
+maestro batch <lot.json>         exécution avec dépendances
+maestro batch-status <id>        bilan sans nouvelle exécution
+maestro measure <nom> direct|delegated start|stop
 maestro freebuff status          version, connexion, file d'attente, sessions du jour
 maestro freebuff models          modèles proposés (menu /model ouvert puis refermé, sans sélection)
-maestro tasks | show <id> | diff <id> [chemin] | continue <id> "<msg>" | revert <id> [--force] | cancel <id>
+maestro tasks | show <id> | diff <id> [chemin] | cancel <id>
+maestro resume <id> | continue <id> "<msg>" [--reviewed] | revert <id> [--dry-run] [--force]
 maestro doctor | init | install-skill | dashboard | mcp
 ```
 
@@ -597,6 +605,9 @@ pour une tâche avec `provider: "freebuff"`.
 | `src/freebuff/session.ts` | session : démarrage, collage du message, suivi, interruption, `--continue`, sortie |
 | `src/freebuff/model.ts` | `freebuffModel` : écriture puis restauration exacte (marqueur anti-crash) |
 | `src/freebuff/reasoning.ts` | niveaux de réflexion : libellés, choix selon le modèle, vérification à l'écran |
+| `src/batch.ts` · `freebuff/pool.ts` | lots, dépendances et réservation par profil |
+| `src/recovery.ts` · `changeaudit.ts` | reprise locale et comparaison des fichiers |
+| `src/strategy.ts` · `measure.ts` | réflexion adaptative, quotas et comparaison des essais |
 | `src/freebuff/ledger.ts` · `lock.ts` | sessions d'une heure (plafond local optionnel) · un pseudo-terminal par profil |
 | `src/freebuff/worker.ts` | une passe de tâche Freebuff : tours, vérification, alertes, bilan |
 | `src/snapshot.ts` · `src/perimeter.ts` · `src/sentinel.ts` · `src/worktree.ts` · `src/redact.ts` | instantanés · hors périmètre · configurations exécutables · worktree · masquage des secrets |
