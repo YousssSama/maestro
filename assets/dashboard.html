@@ -212,6 +212,32 @@
     .workers { padding-top:5px; }
     .wrap { padding:14px; }
   }
+  #replay { padding:16px; }
+  .rp-top,.rp-tools,.rp-meta,.rp-transport,.rp-path { display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
+  .rp-top,.rp-meta { justify-content:space-between; }
+  .rp-tools { margin:16px 0; }
+  .rp-tools label { display:grid; gap:5px; flex:1 1 190px; min-width:0; color:var(--muted); font-size:12px; }
+  #replay select { color:var(--text); background:var(--panel-2); padding:7px; border:1px solid var(--line); border-radius:7px; min-width:0; max-width:100%; }
+  #rp-info { color:var(--warn); }
+  .rp-meta { font-size:12px; font-variant-numeric:tabular-nums; }
+  #rp-position { margin:8px 0; display:block; width:100%; accent-color:var(--accent); cursor:pointer; }
+  #rp-play { min-width:78px; }
+  #rp-count { margin-left:auto; }
+  .rp-columns { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(210px,1fr); gap:18px; border-top:1px solid var(--line); margin-top:14px; }
+  .rp-columns h3 { margin:18px 0 10px; }
+  #rp-current, #rp-files { border-radius:8px; padding:12px; background:var(--panel-2); overflow-wrap:anywhere; max-height:40vh; overflow:auto; }
+  .rp-task { font-weight:600; margin-bottom:10px; }
+  .rp-path { font-family:var(--mono); font-size:12px; padding:4px 0; }
+  .rp-path span:first-child { flex:1; }
+  #rp-list button { display:flex; gap:8px; width:100%; align-items:center; background:none; border:none; font:inherit; text-align:left; color:inherit; padding:7px; border-radius:7px; cursor:pointer; }
+  #rp-list small { display:block; color:var(--muted); font-size:11px; }
+  #rp-list button:hover { background:var(--panel-2); }
+  #rp-list .rp-alert { color:var(--err); }
+  #rp-list button[aria-current=true] { background:var(--accent-soft); color:var(--accent); }
+  #replay .ev { display:block; }
+  #replay .ico { display:none; }
+  .wrap:has(#replay) > :is(.grid,.actions,.reason,.warnbox), .wrap:has(#replay) .head #cancel { display:none; }
+  @media(max-width:1050px) { .rp-columns { grid-template-columns:minmax(0,1fr); } #replay { padding:12px; } }
 </style>
 </head>
 <body>
@@ -261,6 +287,7 @@
   <p id="actionError" role="alert"></p>
   <div class="actions"><button id="dismiss" class="btn">Fermer</button><button id="confirm" class="btn primary"></button></div>
 </dialog>
+<script src="/replay.js"></script>
 <script>
 (() => {
   const $ = (s) => document.querySelector(s);
@@ -355,7 +382,13 @@
         + '</ul>').join('') : '<p class="empty">Aucune nouveauté enregistrée.</p>')
       + '</div>';
   }
+  let closeReplay;
+  function leaveReplay() {
+    closeReplay?.();
+    closeReplay = null;
+  }
   async function openNews() {
+    leaveReplay();
     state.view = 'news';
     state.selected = null;
     state.detail = null;
@@ -476,6 +509,8 @@
     const d = state.detail;
     const el = $('#detail');
     if (!d) return;
+    if (state.tab === 'replay' && closeReplay) return;
+    leaveReplay();
     const t = d.task;
     const active = ACTIVE.has(t.status);
     const tok = t.usage.promptTokens + t.usage.completionTokens;
@@ -504,6 +539,7 @@
       (incident ? acknowledged ? '<span class="muted">Incident lu</span>' : '<button class="btn" data-action="acknowledge">Marquer comme lu</button>' : '') + '</div>';
     const tabs = [
       ['activity', 'Activité', events.length],
+      ['replay', 'Relecture', ''],
       ...(showScreen ? [['screen', 'Diagnostic Freebuff', '']] : []),
       ['review', 'Décisions et contrôles', fixes || ''],
       ['report', 'Rapport', ''],
@@ -512,7 +548,7 @@
     ];
     if (!tabs.some(([k]) => k === state.tab)) state.tab = 'activity';
 
-    let body = '';
+    let body = state.tab === 'replay' ? '<div class="block" id="replay"></div>' : '';
     if (state.tab === 'activity') body = `<div class="timeline">${events.join('') || '<p class="muted">Pas encore d\'activité.</p>'}</div>`;
     if (state.tab === 'screen') body = `<p class="muted" style="margin:0 0 8px">Écran du pseudo-terminal Freebuff (publicités comprises), ${active ? 'en direct' : 'dernier état'}. Surface de supervision : en cas de doute, annule la tâche.</p><pre class="screen">${esc(state.screen) || 'Pas encore d\'écran.'}</pre>`;
     if (state.tab === 'review') {
@@ -566,6 +602,11 @@
       <div class="tabs" role="tablist">${tabs.map(([k, l, n]) => `<button class="tab" role="tab" data-tab="${k}" aria-selected="${state.tab === k}">${l}${n !== '' ? `<span class="n">${n}</span>` : ''}</button>`).join('')}</div>
       ${body}
     </div>`;
+    if (state.tab === 'replay') {
+      closeReplay = mountReplay($('#replay'), t, state.tasks, { esc, actorLabel, eventRow, fmtDur });
+      scroller.scrollTop = 0;
+      return;
+    }
     el.querySelectorAll('details').forEach((node, i) => { if (expanded[i]) node.open = true; });
     if (state.tab === 'activity' && active && atBottom) scroller.scrollTop = scroller.scrollHeight; else scroller.scrollTop = prevTop;
   }
@@ -627,6 +668,7 @@
   }
 
   function select(id) {
+    leaveReplay();
     state.view = null;
     state.selected = id;
     detailVersion++; diffVersion++; screenVersion++;
@@ -644,7 +686,7 @@
     const [id, tab] = decodeURIComponent(location.hash.slice(1)).split('/');
     if (id === 'nouveautes') state.view = 'news';
     else if (id) state.selected = id;
-    if (['activity', 'screen', 'report', 'review', 'diff', 'brief'].includes(tab)) state.tab = tab;
+    if (['activity', 'replay', 'screen', 'report', 'review', 'diff', 'brief'].includes(tab)) state.tab = tab;
   })();
 
   $('#list').addEventListener('click', (e) => { const b = e.target.closest('.item'); if (b) select(b.dataset.id); });

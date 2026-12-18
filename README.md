@@ -448,6 +448,15 @@ maestro doctor | init | install-skill | dashboard | mcp
 
 Dans Activité, chaque nouvelle ligne indique son origine. Les appels du client MCP sont étiquetés « Orchestrateur MCP ». Le protocole ne prouve pas quel modèle l’utilise. Les demandes de la CLI et du tableau restent distinctes. Les événements du worker conservent le fournisseur, le profil, le modèle observé et le tour si disponibles. Les vérifications de Maestro sont séparées des outils déclarés par Freebuff. Une observation après le tour ne prouve ni l’heure exacte d’exécution ni l’auteur de toutes les modifications sur disque.
 
+### Relecture d’une tâche
+
+L’onglet **Relecture** rejoue le journal d’une tâche sans relancer le worker ni exécuter de commande : lecture et pause,
+vitesse ×1 à ×10, curseur pour revenir à n’importe quel instant, repères pour sauter d’un tour, d’un contrôle, d’un fichier
+ou d’un incident au suivant. Les attentes de plus de 2 s sont raccourcies : une session d’une heure se relit en quelques
+minutes. « Synchroniser » mélange sur une même chronologie deux tâches ou tout un lot, pour voir ce que faisait chaque
+worker au même moment. Le panneau « Fichiers à cet instant » montre les états relevés par Maestro à la fin de chaque étape
+ou tour (chemins et lignes, sans contenu). Le lecteur lit tout le journal, au-delà des 600 derniers événements de l’onglet Activité.
+
 ### Journal de tâche
 
 `maestro events <id> --limit 100`, l’outil MCP `task_events` et `GET /api/tasks/<id>/events` lisent le même journal depuis le début. Pour poursuivre, transmets la valeur de `cursor` dans `after` (`--after` en CLI). Les pages contiennent jusqu’à 500 événements. `more` signale la suite, `partial` une ligne encore ouverte et `incomplete` une perte détectée. Un curseur périmé impose une nouvelle lecture. Une tâche conserve ses événements à travers ses reprises. Les anciens journaux sans identifiants sont lus sans réécriture.

@@ -13,6 +13,8 @@ Ce qui change pour toi, en clair. Le tableau de bord l'affiche dans l'onglet « 
 
 ## 2026-12-18
 
+- Nouveau : l’onglet « Relecture » rejoue une tâche pas à pas (lecture, pause, vitesse ×1 à ×10, saut d’un incident à l’autre), seule, avec une autre tâche ou avec tout son lot, sans relancer le worker.
+
 - Nouveau : le journal permet de remonter au début de la tâche et signale les entrées illisibles.
 
 - Corrigé : chaque action indique sa provenance. Une consigne envoyée depuis le tableau reste identifiée comme telle.

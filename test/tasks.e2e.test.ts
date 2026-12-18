@@ -81,6 +81,12 @@ describe('TaskManager — bout en bout avec un faux fournisseur', () => {
       method: 'POST', headers: { 'x-maestro': '1' }, body: JSON.stringify({ updatedAt: t.updatedAt, message: 'suite', ...extra }),
     });
     expect((await fetch(base + '/preview')).status).toBe(200);
+    expect((await fetch(url + '/replay.js')).status).toBe(200);
+    const page = await (await fetch(base + '/events?limit=1')).json() as { cursor: string; more: boolean };
+    expect(page.more).toBe(true);
+    expect((await fetch(base + '/events?after=' + page.cursor)).status).toBe(200);
+    expect((await fetch(base + '/events?after=bogus')).status).toBe(409);
+    expect((await fetch(base + '/events', { method: 'POST' })).status).toBe(404);
     expect((await fetch(base + '/continue', { method: 'POST' })).status).toBe(403);
     expect((await post('acknowledge')).status).toBe(200);
     expect(manager.get(t.id)?.reviewRequired).toBe(true);

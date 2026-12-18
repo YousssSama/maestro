@@ -60,6 +60,10 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
         return send(res, 200, html, 'text/html; charset=utf-8');
       }
 
+      if (req.method === 'GET' && url.pathname === '/replay.js') {
+        return send(res, 200, fs.readFileSync(new URL('../assets/replay.js', import.meta.url), 'utf8'), 'text/javascript; charset=utf-8');
+      }
+
       if (parts[0] !== 'api') return send(res, 404, { error: 'introuvable' });
 
       if (req.method === 'GET' && url.pathname === '/api/capabilities') {
