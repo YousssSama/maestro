@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FileChange } from './journal.js';
+import { redactField } from './redact.js';
 import type { ChatMessage, Usage } from './provider.js';
 import type { TaskMode } from './tools.js';
 import type { WorktreeInfo } from './worktree.js';
@@ -180,7 +181,7 @@ export class TaskStore {
   }
 
   appendEvent(id: string, event: Omit<StoredEvent, 't'>): void {
-    const line = JSON.stringify({ t: new Date().toISOString(), ...event });
+    const line = JSON.stringify({ t: new Date().toISOString(), ...event }, redactField);
     fs.appendFileSync(path.join(this.dir(id), 'events.jsonl'), `${line}\n`);
   }
 

@@ -9,12 +9,13 @@ import { startDashboard } from './dashboard.js';
 import { describeLedger } from './freebuff/ledger.js';
 import { describeClaudeUsage, readClaudeUsage } from './claudeusage.js';
 import { ledgerFor } from './freebuff/worker.js';
+import { redactSecrets } from './redact.js';
 import { fmtCost, fmtTokens, formatList, formatReport } from './report.js';
 import { ACTIVE_STATUSES, type Task, TaskStore } from './store.js';
 import { TaskInputError, TaskManager } from './tasks.js';
 import { VERSION } from './version.js';
 
-const text = (s: string, isError = false): CallToolResult => ({ content: [{ type: 'text', text: s }], isError });
+const text = (s: string, isError = false): CallToolResult => ({ content: [{ type: 'text', text: redactSecrets(s) }], isError });
 
 function fail(err: unknown): CallToolResult {
   const msg = err instanceof TaskInputError ? err.message : `Erreur maestro : ${(err as Error).message}`;

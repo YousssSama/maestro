@@ -13,7 +13,7 @@ import { type FbEvent, LogTail, parseLogLine, TurnTracker } from '../src/freebuf
 import { Journal } from '../src/journal.js';
 import { defaultPerimeter, outsideToolWrites, scanOutside } from '../src/perimeter.js';
 import { screenWriter } from '../src/freebuff/worker.js';
-import { redactSecrets } from '../src/redact.js';
+import { redactField, redactSecrets } from '../src/redact.js';
 import { isSensitiveWorkspacePath, sentinelChanges, sentinelSnapshot } from '../src/sentinel.js';
 import { TurnSnapshot } from '../src/snapshot.js';
 import { Workspace } from '../src/workspace.js';
@@ -364,6 +364,12 @@ describe('sécurité', () => {
     );
     expect(['.mcp.json', '.claude/settings.json', '.github/workflows/ci.yml', '.vscode/tasks.json'].every(isSensitiveWorkspacePath)).toBe(true);
     expect(['src/app.ts', 'package.json', '.vscode/extensions.json'].some(isSensitiveWorkspacePath)).toBe(false);
+  });
+
+  it('masque aussi les paramètres imbriqués des événements', () => {
+    const json = JSON.stringify({ args: { headers: { authorization: 'Bearer fictif' }, token: 'fictif', nested: ['TOKEN=fictif'] } }, redactField);
+    expect(json).not.toContain('fictif');
+    expect(JSON.parse(json).args.token).toBe('[masqué]');
   });
 
   it("écran Freebuff : secrets masqués avant d'être écrits pour le tableau de bord", () => {

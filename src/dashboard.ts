@@ -12,7 +12,7 @@ import { resolveFreebuff } from './freebuff/resolve.js';
 import { ledgerFor } from './freebuff/worker.js';
 import { ACTIVE_STATUSES, type TaskStore } from './store.js';
 import type { TaskManager } from './tasks.js';
-import { redactSecrets } from './redact.js';
+import { redactField, redactSecrets } from './redact.js';
 import { VERSION } from './version.js';
 
 const PAGE_URL = new URL('../assets/dashboard.html', import.meta.url);
@@ -27,7 +27,7 @@ interface DashboardOptions {
 }
 
 function send(res: http.ServerResponse, status: number, body: unknown, type = 'application/json; charset=utf-8'): void {
-  const payload = typeof body === 'string' ? body : JSON.stringify(body);
+  const payload = typeof body === 'string' ? body : JSON.stringify(body, redactField);
   res.writeHead(status, {
     'content-type': type,
     'cache-control': 'no-store',
@@ -151,7 +151,7 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
           } catch (err) {
             diff = `Diff indisponible : ${(err as Error).message}`;
           }
-          return send(res, 200, diff, 'text/plain; charset=utf-8');
+          return send(res, 200, redactSecrets(diff), 'text/plain; charset=utf-8');
         }
         if (req.method === 'POST' && parts[3] === 'cancel') {
           if (req.headers['x-maestro'] !== '1') return send(res, 403, { error: 'en-tête x-maestro requis' });

@@ -24,3 +24,9 @@ export function redactSecrets(text: string): string {
   for (const [re, rep] of PATTERNS) out = out.replace(re, rep);
   return out;
 }
+
+/** Replacer JSON pour les données d’affichage, y compris les arguments imbriqués des outils. */
+export function redactField(key: string, value: unknown): unknown {
+  if (/^(?:authorization|password|passwd|secret|token|api[_-]?key|access[_-]?token|private[_-]?key)$/i.test(key)) return '[masqué]';
+  return typeof value === 'string' ? redactSecrets(value) : value;
+}
