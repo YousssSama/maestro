@@ -53,11 +53,13 @@ export class TurnSnapshot {
       try {
         entries = fs.readdirSync(dir, { withFileTypes: true });
       } catch {
+        this.truncated = true;
         continue;
       }
       for (const e of entries) {
         const abs = path.join(dir, e.name);
         const rel = this.ws.rel(abs);
+        if (e.name.toLowerCase() === '.git') continue;
         if (e.isDirectory()) {
           if (e.name === '.git' || this.ws.isIgnored(rel, true)) continue;
           stack.push(abs);
@@ -67,6 +69,7 @@ export class TurnSnapshot {
             const st = fs.statSync(abs);
             out.set(rel, { size: st.size, mtimeMs: st.mtimeMs });
           } catch {
+            this.truncated = true;
             continue;
           }
           if (out.size >= this.opts.maxFiles) {
@@ -100,7 +103,7 @@ export class TurnSnapshot {
       if (!moved) continue;
       changed.push(rel);
       if (!prev && !this.journal.has(rel)) {
-        if (sig.size <= this.opts.maxFileBytes) created.push(rel);
+        if (!this.truncated && sig.size <= this.opts.maxFileBytes) created.push(rel);
         else uncaptured.push(rel);
       } else if (prev && !this.journal.has(rel)) {
         uncaptured.push(rel);

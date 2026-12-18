@@ -85,7 +85,7 @@ export function formatReport(t: Task, opts: { hint?: boolean; session?: string }
         lines.push(`  ${sign} ${f.path}${f.secret ? ' (fichier sensible, contenu masqué)' : f.binary ? ' (binaire)' : ` (+${f.added} −${f.removed})`}`);
       }
     } else {
-      lines.push(t.provider === 'freebuff' ? 'Aucun fichier modifié dans le dossier.' : 'Aucun fichier modifié par les outils d\'édition.');
+      lines.push('Aucune modification relevée dans le journal.');
     }
     if (t.otherChanges.length) {
       lines.push(`Autres changements faits par des commandes (non annulables par task_revert) : ${t.otherChanges.slice(0, 30).join(', ')}${t.otherChanges.length > 30 ? ' …' : ''}`);

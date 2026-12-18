@@ -143,6 +143,39 @@ describe('Politique de commandes', () => {
 });
 
 describe('Journal (diff / revert)', () => {
+  it('deux revert successifs préservent les retouches humaines même après réouverture', () => {
+    const { ws, root } = setup();
+    const dir = tmpDir('reopen');
+    const j = new Journal(dir, ws);
+    const file = (name: string) => path.join(root, name);
+    fs.writeFileSync(file('modified'), 'original');
+    fs.writeFileSync(file('intact'), 'original');
+    j.beforeMany(['modified', 'created', 'intact', 'restored']);
+    for (const p of ['modified', 'created', 'restored']) fs.writeFileSync(file(p), 'worker');
+    j.settle();
+    for (const p of ['modified', 'created', 'intact']) fs.writeFileSync(file(p), 'humain');
+    expect(j.revert()).toEqual({ reverted: ['restored'], skipped: ['created', 'modified'] });
+    fs.writeFileSync(file('restored'), 'humain');
+    const reopened = new Journal(dir, ws);
+    expect(reopened.revert()).toEqual({ reverted: [], skipped: ['created', 'modified'] });
+    for (const p of ['modified', 'created', 'restored', 'intact']) expect(fs.readFileSync(file(p), 'utf8')).toBe('humain');
+    expect(reopened.revert(true).reverted).toEqual(['created', 'modified']);
+    expect(fs.readFileSync(file('modified'), 'utf8')).toBe('original');
+  });
+
+  it('un lien créé après le tour ne peut pas rediriger le revert', () => {
+    const { root, journal } = setup();
+    const file = path.join(root, 'a');
+    const other = path.join(root, 'b');
+    fs.writeFileSync(file, 'original');
+    journal.before('a');
+    fs.writeFileSync(file, 'worker');
+    journal.settle();
+    fs.linkSync(file, other);
+    expect(journal.revert(true).skipped).toEqual(['a']);
+    expect(fs.readFileSync(other, 'utf8')).toBe('worker');
+  });
+
   it('calcule le diff et restaure l’état d’origine', async () => {
     const { tools, root, journal } = setup();
     fs.writeFileSync(path.join(root, 'keep.txt'), 'avant\n');

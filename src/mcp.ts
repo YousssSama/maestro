@@ -229,7 +229,7 @@ Les tâches "code" d'un même dossier s'exécutent l'une après l'autre ; les t�
         const r = manager.revert(args.task_id, args.force ?? false);
         const lines = [`Tâche ${r.task.id} : ${r.reverted.length} fichier(s) restauré(s).`];
         if (r.reverted.length) lines.push(...r.reverted.map((p) => `  ↺ ${p}`));
-        if (r.skipped.length) lines.push(`Ignorés car modifiés depuis la fin de la tâche (force=true pour écraser) : ${r.skipped.join(', ')}`);
+        if (r.skipped.length) lines.push(`Préservés (retouche ou restauration incertaine) : ${r.skipped.join(', ')}`);
         if (r.task.otherChanges.length) lines.push(`Non couverts (changés par des commandes) : ${r.task.otherChanges.join(', ')}`);
         return text(lines.join('\n'));
       } catch (err) {

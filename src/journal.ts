@@ -29,8 +29,9 @@ function sha(buf: Buffer): string {
 function readOrNull(abs: string): Buffer | null {
   try {
     return fs.readFileSync(abs);
-  } catch {
-    return null;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
   }
 }
 
@@ -42,6 +43,7 @@ export class Journal {
   private index: Record<string, Entry>;
   private readonly indexFile: string;
   private readonly blobDir: string;
+  private readonly sensitive = new Map<string, Buffer>();
 
   constructor(
     dir: string,
@@ -50,7 +52,20 @@ export class Journal {
     this.blobDir = path.join(dir, 'blobs');
     this.indexFile = path.join(dir, 'journal.json');
     fs.mkdirSync(this.blobDir, { recursive: true });
-    this.index = fs.existsSync(this.indexFile) ? (JSON.parse(fs.readFileSync(this.indexFile, 'utf8')) as Record<string, Entry>) : {};
+    this.index = Object.assign(Object.create(null), fs.existsSync(this.indexFile) ? JSON.parse(fs.readFileSync(this.indexFile, 'utf8')) : {});
+  }
+
+  /** Une entrée peut avoir changé de nature depuis la capture, même en mode force. */
+  private regularPath(rel: string): string | null {
+    let abs = this.ws.root;
+    const parts = rel.split('/');
+    for (const [i, part] of parts.entries()) {
+      if (!part || part === '.' || part === '..' || part.toLowerCase() === '.git' || /[\\:]/.test(part)) return null;
+      abs = path.join(abs, part);
+      const st = fs.lstatSync(abs, { throwIfNoEntry: false });
+      if (st && (i < parts.length - 1 ? !st.isDirectory() : !st.isFile() || st.nlink > 1)) return null;
+    }
+    return abs;
   }
 
   private save(): void {
@@ -92,14 +107,16 @@ export class Journal {
 
   private capture(rel: string): boolean {
     if (rel in this.index) return false;
-    const abs = path.join(this.ws.root, rel);
+    const abs = this.regularPath(rel);
+    if (!abs) throw new Error(`Chemin non journalisable : ${rel}`);
     const buf = readOrNull(abs);
     if (buf === null) {
       this.index[rel] = { existed: false };
     } else {
       const blob = sha(buf);
       const blobPath = path.join(this.blobDir, blob);
-      if (!fs.existsSync(blobPath)) fs.writeFileSync(blobPath, buf);
+      if (isSecretPath(rel)) this.sensitive.set(rel, buf);
+      else if (!fs.existsSync(blobPath)) fs.writeFileSync(blobPath, buf);
       this.index[rel] = { existed: true, blob };
     }
     return true;
@@ -108,21 +125,25 @@ export class Journal {
   private original(rel: string): Buffer | null {
     const e = this.index[rel];
     if (!e?.existed || !e.blob) return null;
+    if (isSecretPath(rel)) return this.sensitive.get(rel) ?? null;
+    if (!/^[a-f0-9]{64}$/.test(e.blob)) throw new Error('Empreinte de journal invalide');
     return fs.readFileSync(path.join(this.blobDir, e.blob));
   }
 
   changes(): FileChange[] {
     const out: FileChange[] = [];
     for (const rel of this.paths()) {
-      const before = this.original(rel);
-      const after = readOrNull(path.join(this.ws.root, rel));
-      if (before === null && after === null) continue;
-      if (before !== null && after !== null && before.equals(after)) continue;
-      const status: FileChange['status'] = before === null ? 'created' : after === null ? 'deleted' : 'modified';
+      const abs = this.regularPath(rel);
+      if (!abs) continue;
+      const entry = this.index[rel]!;
+      const after = readOrNull(abs);
+      if ((after === null ? null : sha(after)) === (entry.blob ?? null)) continue;
+      const status: FileChange['status'] = !entry.existed ? 'created' : after === null ? 'deleted' : 'modified';
       if (isSecretPath(rel)) {
         out.push({ path: rel, status, added: 0, removed: 0, secret: true });
         continue;
       }
+      const before = this.original(rel);
       if ((before && looksBinary(before)) || (after && looksBinary(after))) {
         out.push({ path: rel, status, added: 0, removed: 0, binary: true });
         continue;
@@ -170,8 +191,16 @@ export class Journal {
   /** Mémorise l'état laissé par la tâche (fin de run). */
   settle(): void {
     for (const rel of this.paths()) {
-      const buf = readOrNull(path.join(this.ws.root, rel));
-      this.index[rel]!.settled = buf === null ? null : sha(buf);
+      const abs = this.regularPath(rel);
+      const entry = this.index[rel]!;
+      if (!abs) {
+        delete entry.settled;
+        continue;
+      }
+      const buf = readOrNull(abs);
+      entry.settled = buf === null ? null : sha(buf);
+      // Une capture préventive de Freebuff ne donne aucun droit sur un fichier intact.
+      if (entry.settled === (entry.blob ?? null)) delete this.index[rel];
     }
     this.save();
   }
@@ -181,8 +210,12 @@ export class Journal {
     const out: string[] = [];
     for (const rel of this.paths()) {
       const e = this.index[rel]!;
-      if (e.settled === undefined) continue;
-      const buf = readOrNull(path.join(this.ws.root, rel));
+      const abs = this.regularPath(rel);
+      if (!abs || e.settled === undefined) {
+        out.push(rel);
+        continue;
+      }
+      const buf = readOrNull(abs);
       const now = buf === null ? null : sha(buf);
       if (now !== e.settled) out.push(rel);
     }
@@ -190,17 +223,21 @@ export class Journal {
   }
 
   revert(force = false): { reverted: string[]; skipped: string[] } {
-    const drift = new Set(force ? [] : this.drifted());
     const reverted: string[] = [];
     const skipped: string[] = [];
     for (const rel of this.paths()) {
-      if (drift.has(rel)) {
+      const abs = this.regularPath(rel);
+      const entry = this.index[rel]!;
+      if (!abs || (entry.existed && isSecretPath(rel) && !this.sensitive.has(rel))) {
         skipped.push(rel);
         continue;
       }
-      const abs = path.join(this.ws.root, rel);
       const before = this.original(rel);
       const current = readOrNull(abs);
+      if (!force && (current === null ? null : sha(current)) !== entry.settled) {
+        skipped.push(rel);
+        continue;
+      }
       if (before === null) {
         if (current !== null) {
           fs.rmSync(abs, { force: true });
@@ -212,8 +249,11 @@ export class Journal {
         fs.writeFileSync(abs, before);
         reverted.push(rel);
       }
+      delete this.index[rel];
+      this.sensitive.delete(rel);
     }
-    this.settle();
+    // Les entrées ignorées conservent leur empreinte, y compris au prochain revert.
+    this.save();
     return { reverted, skipped };
   }
 }

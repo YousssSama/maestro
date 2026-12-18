@@ -426,7 +426,7 @@ async function main(): Promise<number> {
     case 'revert': {
       const r = manager.revert(id, Boolean(p.flags.force));
       process.stdout.write(`${r.reverted.length} fichier(s) restauré(s)${r.reverted.length ? ` : ${r.reverted.join(', ')}` : ''}\n`);
-      if (r.skipped.length) process.stdout.write(`${yellow('Ignorés')} (modifiés depuis la tâche, --force pour écraser) : ${r.skipped.join(', ')}\n`);
+      if (r.skipped.length) process.stdout.write(`${yellow('Ignorés')} (retouche ou restauration incertaine) : ${r.skipped.join(', ')}\n`);
       return 0;
     }
     case 'cancel': {

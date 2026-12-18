@@ -397,6 +397,37 @@ describe('sécurité', () => {
     expect(per.exclude.map((r) => r.toLowerCase())).toContain(path.resolve(os.tmpdir()).toLowerCase());
   });
 
+  it('ne stocke aucun original sensible dans les blobs, même si le fichier change', () => {
+    const w = Workspace.open(tmpDir('ws'));
+    const dir = tmpDir('task');
+    const file = path.join(w.root, '.env');
+    fs.writeFileSync(file, 'secret');
+    const j = new Journal(dir, w);
+    j.before('.env');
+    fs.writeFileSync(file, 'changed');
+    j.settle();
+    expect(fs.readdirSync(path.join(dir, 'blobs'))).toEqual([]);
+    const reopened = new Journal(dir, w);
+    expect(reopened.diff()).toContain('masqué');
+    expect(reopened.revert(true).skipped).toEqual(['.env']);
+    expect(fs.readFileSync(file, 'utf8')).toBe('changed');
+  });
+
+  it('une capture tronquée ne classe pas un ancien fichier comme créé', () => {
+    const w = Workspace.open(tmpDir('ws'));
+    const journal = new Journal(tmpDir('task'), w);
+    for (const name of ['a','b']) fs.writeFileSync(path.join(w.root, name), 'old');
+    const snap = new TurnSnapshot(w, journal, { maxFiles: 1 });
+    snap.beforeTurn();
+    const tracked = journal.paths()[0]!;
+    fs.unlinkSync(path.join(w.root, tracked));
+    const [existing] = snap.afterTurn().uncaptured;
+    expect(existing).toBeTruthy();
+    journal.settle();
+    journal.revert();
+    expect(fs.readFileSync(path.join(w.root, existing!), 'utf8')).toBe('old');
+  });
+
   it('instantané par tour : créations, modifications, suppressions, secret masqué', () => {
     const ws = tmpDir('ws');
     fs.writeFileSync(path.join(ws, 'keep.txt'), 'a\n');
