@@ -8,9 +8,8 @@ piloté dans un pseudo-terminal ; sur demande, un **worker par API** (DeepSeek, 
 maestro **vérifie lui-même** le résultat avec ta commande de test. En cas d'échec, il renvoie l'erreur au
 worker, qui corrige. Opus ne reçoit qu'un rapport compact, qu'il valide, fait corriger ou annule.
 
-> **Avant d'utiliser le worker Freebuff, lis la section [Risques](#10-risques--conditions-dutilisation-de-freebuff).**
-> Les conditions d'utilisation de Freebuff interdisent l'automatisation de ses produits. maestro le fait
-> quand même, à la demande de son utilisateur, qui en assume le risque pour son compte.
+> Le responsable du projet a reçu une autorisation pour automatiser Freebuff avec maestro.
+> Voir [Automatisation de Freebuff](#10-automatisation-de-freebuff) pour le périmètre et les conditions générales.
 
 > Le nom : Opus dirige comme un chef d'orchestre, le worker exécute comme les musiciens.
 
@@ -29,7 +28,7 @@ worker, qui corrige. Opus ne reçoit qu'un rapport compact, qu'il valide, fait c
 7. [Configuration](#7-configuration)
 8. [Tableau de bord et CLI](#8-tableau-de-bord-et-cli)
 9. [Sécurité](#9-sécurité)
-10. [Risques : conditions d'utilisation de Freebuff](#10-risques--conditions-dutilisation-de-freebuff)
+10. [Automatisation de Freebuff](#10-automatisation-de-freebuff)
 11. [Architecture](#11-architecture)
 12. [Développement et tests](#12-développement-et-tests)
 13. [Limites connues](#13-limites-connues)
@@ -361,51 +360,31 @@ CSP stricte, en-tête personnalisé exigé pour les actions.
 gratuits peuvent utiliser les données pour l'entraînement (« May use data for AI training » dans son menu
 `/model`) ; DeepSeek est hébergé en Chine. Pour du code confidentiel, préfère un modèle local (Ollama).
 
-## 10. Risques : conditions d'utilisation de Freebuff
+## 10. Automatisation de Freebuff
 
-Ce qui suit est à lire **avant** d'utiliser le worker Freebuff. Les conditions d'utilisation de Freebuff
-(version du 25 novembre 2026, en vigueur le 26 décembre 2026,
-[freebuff.com/terms-of-service](https://freebuff.com/terms-of-service)) contiennent trois clauses qui
-visent exactement ce que fait ce worker :
+Le responsable du projet a reçu une autorisation pour automatiser Freebuff avec maestro.
+Cette autorisation s’applique dans les limites de l’accord reçu. Si tu utilises maestro avec un
+autre compte, vérifie les conditions applicables à ce compte.
 
-1. l'interdiction d'utiliser un bot, un script, une macro, un navigateur sans interface, un **agent
-   autonome** ou une automatisation similaire pour faire fonctionner leurs produits ;
-2. l'interdiction d'accéder à l'inférence gratuite autrement que par l'usage normal d'un produit
-   officiel ;
-3. l'exigence qu'**un humain lance chaque session et reste activement présent pendant qu'elle tourne**.
-   Seule l'automatisation effectuée par leurs propres produits après qu'un humain a lancé une session est
-   permise.
+**Fonctionnement actuel.** Maestro pilote la CLI officielle dans un pseudo-terminal, transmet le
+brief et suit la conversation. Quand la commande `verify` échoue, il peut renvoyer le résultat à
+Freebuff pour correction, jusqu’à trois fois par défaut. L’onglet « Écran Freebuff » reproduit
+le terminal, publicités comprises.
 
-La sanction prévue va jusqu'à la **suspension définitive de tous les comptes associés**, et la politique
-de confidentialité mentionne une détection des bots pouvant mener à une vérification, des limitations ou
-une suspension.
+**Limites techniques.** Maestro traite une tâche Freebuff à la fois et suit ses propres fenêtres
+de session. Il classe la tâche comme `blocked` lorsqu’il reconnaît une demande de
+connexion, de reprise de session, de confirmation de dépense ou un écran de limite. Les
+[quotas du compte](#quotas-de-freebuff) et les [garde-fous de sécurité](#9-sécurité) restent distincts
+de l’autorisation d’automatiser le client.
 
-**Position de l'auteur de ce code (Claude, qui l'a écrit).** Faire taper des messages dans Freebuff par
-maestro, lui-même appelé par un agent, et relancer des tours de correction sans personne au clavier,
-correspond selon moi à l'« agent autonome » et à l'absence de présence humaine active que ces clauses
-interdisent. Des publicités affichées dans un pseudo-terminal que personne ne regarde ne rendent pas au
-service ce que son modèle gratuit suppose. Je l'ai signalé, puis j'ai construit le worker parce que
-l'utilisateur a pris la décision en connaissance de cause : le risque porte sur **son** compte, les quotas
-sont respectés, et ses arguments (binaire officiel, humain à l'origine de chaque tâche, supervision par le
-tableau de bord) réduisent le risque sans lever l'interdiction.
+**Conditions générales.** La [page publiée par Freebuff](https://freebuff.com/terms-of-service)
+indique une mise à jour le **25 novembre 2026** et une entrée en vigueur le **26 décembre 2026**.
+La rubrique *Free Access and Human Use* prévoit une exception sur autorisation écrite aux règles
+générales d’automatisation et de présence humaine.
 
-**Ce que maestro fait pour rester du bon côté de tout le reste :**
-
-- binaire officiel, **non modifié, non recompilé**, lancé tel quel ; **aucun en-tête forgé**, aucun appel
-  direct à l'API de Freebuff, aucune réutilisation du jeton ;
-- **aucun mécanisme d'imitation humaine** (ni délais aléatoires, ni faux profil de terminal) et **aucun
-  contournement de détection** ;
-- **arrêt net, sans une seule touche**, sur tout écran qui demande une décision humaine : connexion,
-  vérification, reprise d'une session ouverte ailleurs (« Take over »), quota d'heures, confirmation de
-  dépense, avertissement ;
-- quotas respectés : une seule session à la fois, sessions d'une heure avec coupure à la frontière, arrêt
-  sur les écrans de limite de Freebuff (« Session limit reached », « Not enough hours ») ;
-- publicités rendues dans le pseudo-terminal et **retransmises** au tableau de bord ;
-- chaque tâche part d'une demande humaine dans une session Claude.
-
-**Réversible en une ligne** : `MAESTRO_DEFAULT_PROVIDER=deepseek` (ou `"defaultProvider": "deepseek"`)
-fait de DeepSeek le worker par défaut ; Freebuff ne sert plus qu'aux tâches qui le demandent
-explicitement. Pour un usage sans surveillance, c'est ce que je recommande.
+Pour choisir le worker API DeepSeek par défaut, définis `MAESTRO_DEFAULT_PROVIDER=deepseek`
+ou `"defaultProvider": "deepseek"` dans la configuration. Tu peux toujours sélectionner Freebuff
+pour une tâche avec `provider: "freebuff"`.
 
 ## 11. Architecture
 

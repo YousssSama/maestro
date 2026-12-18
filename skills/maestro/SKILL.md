@@ -11,6 +11,10 @@ briefs précis, tu fais vérifier, tu relis l'essentiel et tu décides. Chaque t
 
 ## 0. Les deux workers et leurs limites réelles
 
+Le responsable du projet a reçu une autorisation pour automatiser Freebuff avec maestro.
+Sa portée dépend de l’accord reçu. Les limites de session et les confirmations demandées
+par Freebuff restent à respecter.
+
 | | `freebuff` (défaut) | `deepseek` (ou openrouter, ollama… — **sur demande explicite**) |
 |---|---|---|
 | Coût | 0 $ (Freebuff, financé par la publicité) | quelques centièmes de centime par tâche (clé API requise) |
