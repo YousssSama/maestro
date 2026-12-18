@@ -63,7 +63,7 @@ describe('Serveur MCP (processus réel, transport stdio)', () => {
     const r = await client.callTool({ name: 'maestro_capabilities', arguments: {} });
     expect(r.structuredContent).toMatchObject({
       defaultProvider: 'custom', automaticProviderFallback: false,
-      features: { osSandbox: false }, freebuff: { maxConcurrent: 1 },
+      features: { osSandbox: false }, freebuff: { configuredWorkers: 2, maxConcurrent: expect.any(Number) },
       api: { freeSlotsThisProcess: expect.any(Number) },
     });
     expect(JSON.parse(textOf(r))).toEqual(r.structuredContent);

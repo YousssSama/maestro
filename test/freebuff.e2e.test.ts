@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { MaestroConfig } from '../src/config.js';
 import { startDashboard } from '../src/dashboard.js';
 import { processAlive } from '../src/freebuff/pty.js';
+import { profile, workers } from '../src/freebuff/pool.js';
 import { type Task, TaskStore } from '../src/store.js';
 import { TaskManager } from '../src/tasks.js';
 import { makeFreebuffConfig, tmpDir } from './helpers.js';
@@ -193,7 +194,44 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(fs.readFileSync(path.join(chat, 'log.jsonl'), 'utf8')).toContain('Agent run cancelled by user');
   }, 60_000);
 
-  it('un seul pseudo-terminal à la fois, même pour deux dossiers différents', async () => {
+  it('deux profils simultanés, conversations séparées et reprise sur le bon profil', async () => {
+    const second = profile(cfg, 2);
+    fs.mkdirSync(second.home, { recursive: true });
+    fs.writeFileSync(path.join(second.home, 'credentials.json'), '{"fake":true}');
+    const [a, b] = [ws, tmpDir('other')].map((root) => {
+      const dir = path.join(root, 'app');
+      fs.mkdirSync(dir);
+      return dir;
+    });
+    const [ta, tb] = await Promise.all([
+      run({ task: '@sleep 2300\n@write a.txt a', workspace: a! }),
+      run({ task: '@sleep 2300\n@write b.txt b', workspace: b! }),
+    ]);
+    expect([ta.status, tb.status]).toEqual(['done', 'done']);
+    expect([ta.freebuff?.workerId, tb.freebuff?.workerId]).toEqual([1, 2]);
+    const at = (t: Task, type: string) => Date.parse(events(t.id).find((e) => e.type === type)!.t);
+    expect(Math.max(at(ta, 'turn_start'), at(tb, 'turn_start'))).toBeLessThan(Math.min(at(ta, 'turn_end'), at(tb, 'turn_end')));
+    expect(fs.existsSync(path.join(a!, 'b.txt'))).toBe(false);
+    expect(fs.existsSync(path.join(b!, 'a.txt'))).toBe(false);
+    const followup = manager.continue(tb.id, '@write b2.txt ok');
+    const result = await manager.wait(followup.id, 60_000);
+    expect(result.freebuff).toMatchObject({ workerId: 2, chatId: tb.freebuff!.chatId, turns: 2 });
+    expect(fs.existsSync(path.join(b!, 'b2.txt'))).toBe(true);
+    expect(workers(cfg).every((w) => w.available)).toBe(true);
+  }, 60_000);
+
+  it('un profil en pause laisse avancer les autres tâches', async () => {
+    const second = profile(cfg, 2);
+    fs.mkdirSync(second.home, { recursive: true });
+    fs.writeFileSync(path.join(second.home, 'credentials.json'), '{"fake":true}');
+    expect((await run({ task: '@paywall', workspace: ws })).status).toBe('blocked');
+    expect(workers(cfg)[0]?.paused).toBe(true);
+    const other = await run({ task: '@write ok.txt yes', workspace: ws });
+    expect(other.status).toBe('done');
+    expect(other.freebuff?.workerId).toBe(2);
+  }, 60_000);
+
+  it('un seul pseudo-terminal à la fois avec un seul profil connecté', async () => {
     const ws2 = tmpDir('fbws2');
     const a = manager.start({ task: '@sleep 1500\n@write a.txt a', workspace: ws });
     const b = manager.start({ task: '@sleep 300\n@write b.txt b', workspace: ws2 });

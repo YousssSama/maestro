@@ -63,7 +63,7 @@ export async function runMcpServer(cfg: MaestroConfig): Promise<void> {
     const u = readClaudeUsage(cfg.home);
     return u?.limitsAvailable ? `\n${describeClaudeUsage(u)}` : '';
   };
-  const report = (t: Task, opts: { hint?: boolean } = {}) => `${formatReport(t, { ...opts, session: describeLedger(ledger.status()) })}${claudeLine()}`;
+  const report = (t: Task, opts: { hint?: boolean } = {}) => `${formatReport(t, { ...opts, session: describeLedger(ledgerFor(cfg, t.freebuff?.workerId).status()) })}${claudeLine()}`;
   let dashboardUrl: string | null = null;
   if (cfg.dashboard.enabled) {
     dashboardUrl = await startDashboard({ cfg, store, manager, port: cfg.dashboard.port, quiet: true }).catch(() => null);

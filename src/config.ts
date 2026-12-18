@@ -40,6 +40,7 @@ export interface Limits {
 
 /** Réglages du worker Freebuff (binaire officiel piloté dans un pseudo-terminal). */
 export interface FreebuffConfig {
+  workers?: number;
   /** Dossier de Freebuff (~/.config/manicode) : binaire, settings.json, credentials.json, conversations. */
   home: string;
   /** Binaire à lancer à la place de <home>/freebuff(.exe) (tests, installation atypique). */
@@ -237,12 +238,16 @@ export function loadConfig(): MaestroConfig {
   const freebuff: FreebuffConfig = {
     ...DEFAULT_FREEBUFF,
     ...fbFile,
+    workers: Number(process.env.MAESTRO_FREEBUFF_WORKERS?.trim() || (fbFile.workers ?? 2)),
     home: process.env.MAESTRO_FREEBUFF_HOME?.trim() || fbFile.home || path.join(os.homedir(), '.config', 'manicode'),
     bin: process.env.MAESTRO_FREEBUFF_BIN?.trim() || fbFile.bin,
     binArgs: binArgsEnv ? (JSON.parse(binArgsEnv) as string[]) : (fbFile.binArgs ?? []),
     model: process.env.MAESTRO_FREEBUFF_MODEL?.trim() || fbFile.model,
     testedVersions: [...new Set([...FREEBUFF_TESTED_VERSIONS, ...(fbFile.testedVersions ?? [])])],
   };
+  if (!Number.isInteger(freebuff.workers) || freebuff.workers! < 1 || freebuff.workers! > 4) {
+    throw new Error('freebuff.workers doit être un entier de 1 à 4.');
+  }
   freebuff.reasoning = (process.env.MAESTRO_FREEBUFF_REASONING?.trim().toLowerCase() || freebuff.reasoning) as ReasoningChoice;
   if (!isReasoningChoice(freebuff.reasoning)) {
     throw new Error(`Niveau de réflexion Freebuff inconnu : "${freebuff.reasoning}" (attendu : ${REASONING_CHOICES.join(', ')})`);
@@ -312,6 +317,7 @@ export function configTemplate(): string {
     {
       defaultProvider: 'freebuff',
       freebuff: {
+        workers: 2,
         model: null,
         turnTimeoutSec: DEFAULT_FREEBUFF.turnTimeoutSec,
         sessionMinutes: DEFAULT_FREEBUFF.sessionMinutes,

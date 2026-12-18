@@ -14,7 +14,10 @@ import type { FreebuffTaskState, Task, TaskStore } from '../store.js';
 import { runVerification } from '../verify.js';
 import { Workspace } from '../workspace.js';
 import { authStatus } from './auth.js';
-import { describeLedger, QuotaExhausted, SessionLedger } from './ledger.js';
+import { describeLedger, QuotaExhausted } from './ledger.js';
+import { acquireFreebuff } from './lock.js';
+import { ledgerFor, profile } from './pool.js';
+export { ledgerFor };
 import type { FreebuffLease } from './lock.js';
 import { applySettings, isModelId, type ModelOverride, restorePendingModel } from './model.js';
 import { expectedLabel, isReasoningChoice, planReasoning, type ReasoningPlan } from './reasoning.js';
@@ -32,10 +35,6 @@ export interface FreebuffRunDeps {
   lease: FreebuffLease;
   update: (t: Task) => void;
   event: (e: { type: string; [k: string]: unknown }) => void;
-}
-
-export function ledgerFor(cfg: MaestroConfig): SessionLedger {
-  return new SessionLedger(path.join(cfg.home, 'freebuff-sessions.json'), cfg.freebuff.sessionMinutes, cfg.freebuff.sessionsPerDay);
 }
 
 export function modelMarker(cfg: MaestroConfig): string {
@@ -121,13 +120,14 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
 
 async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): Promise<void> {
   const { cfg, task, signal } = d;
-  const fb = cfg.freebuff;
+  const worker = profile(cfg, task.freebuff?.workerId ?? 1);
+  const fb = { ...cfg.freebuff, home: worker.home };
   const st = (task.freebuff ??= emptyFreebuffState());
   const readonly = task.mode === 'readonly';
   const journal = new Journal(journalDir, ws);
   const snapshot = new TurnSnapshot(ws, journal);
   const shell = detectShell(cfg.shell);
-  const ledger = ledgerFor(cfg);
+  const ledger = ledgerFor(cfg, worker.id);
   const warnings = new Set(task.warnings ?? []);
   const gitBefore = readonly ? null : gitSnapshot(ws.root);
   let session: FreebuffSession | null = null;
@@ -142,8 +142,8 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
   };
 
   try {
-    restorePendingModel(modelMarker(cfg));
-    const bin = resolveFreebuff(fb);
+    restorePendingModel(worker.marker);
+    const bin = resolveFreebuff(cfg.freebuff);
     st.version = bin.version;
     const auth = authStatus(fb.home);
     if (!auth.ok) throw new FreebuffBlocked('auth', auth.reason!);
@@ -153,7 +153,7 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
     const choice = task.reasoning && isReasoningChoice(task.reasoning) ? task.reasoning : fb.reasoning;
     const plan: ReasoningPlan = planReasoning(choice, wantedModel);
     const efforts = Object.fromEntries(Object.entries(plan.efforts).map(([id, p]) => [id, p.effort]));
-    model = applySettings(fb.home, { model: wantedModel, efforts }, modelMarker(cfg));
+    model = applySettings(fb.home, { model: wantedModel, efforts }, worker.marker);
 
     d.event({ type: 'freebuff', message: `Lancement de Freebuff ${bin.version}${st.chatId ? ` (reprise de la conversation ${st.chatId})` : ''}…` });
     session = await FreebuffSession.open({
@@ -161,7 +161,7 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
       bin,
       cwd: ws.root,
       continueId: st.chatId,
-      env: freebuffEnv(),
+      env: freebuffEnv(worker.home, worker.profileHome),
       signal,
       onScreen: fb.debugScreen ? screenWriter(d.store.dir(task.id)) : undefined,
       onSpawn: (pid) => d.lease.setChild(pid, bin.command),
@@ -195,7 +195,13 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
           break;
         }
       }
-      const window = ledger.begin(task.id);
+      const guard = await acquireFreebuff(path.join(cfg.home, 'locks', 'sessions.lock'), task.id, signal);
+      let window;
+      try {
+        window = ledger.begin(task.id);
+      } finally {
+        guard.release();
+      }
       status = ledger.status();
       const turnDeadline = Date.now() + (task.turnTimeoutSec ?? fb.turnTimeoutSec) * 1000;
       const windowEnd = Date.parse(window.end);
@@ -227,6 +233,7 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
         },
       }).catch((err: unknown): TurnResult => {
         // Un blocage peut survenir après une écriture. Terminer le bilan avant de rendre la main.
+        if (err instanceof FreebuffBlocked) st.blockKind = err.kind;
         const reason = redactSecrets(err instanceof Error ? err.message : String(err));
         const status = signal.aborted ? 'cancelled' : err instanceof FreebuffBlocked ? 'blocked' : 'error';
         return { status, detail: reason, latencyMs: Date.now() - turnStart, steps: task.steps - stepsBefore, digest: null };
@@ -342,6 +349,7 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
   } catch (err) {
     if (signal.aborted) final = { status: 'cancelled', reason: 'Annulée' };
     else if (err instanceof FreebuffBlocked || err instanceof FreebuffUnavailable || err instanceof QuotaExhausted) {
+      if (err instanceof FreebuffBlocked) st.blockKind = err.kind;
       final = { status: 'blocked', reason: err.message };
     } else throw err;
   } finally {
@@ -352,6 +360,11 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
     }
   }
 
+  if (st.blockKind && final?.status === 'blocked') {
+    fs.writeFileSync(worker.paused, JSON.stringify({ taskId: task.id, kind: st.blockKind }));
+  } else if (lastTurn?.status === 'completed') {
+    fs.rmSync(worker.paused, { force: true });
+  }
   // Bilan de la passe
   journal.settle();
   const changes = journal.changes();

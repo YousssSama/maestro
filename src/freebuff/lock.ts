@@ -1,13 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { killTree, processAlive, processImage } from './pty.js';
 
-/**
- * Un seul pseudo-terminal Freebuff à la fois, sur toute la machine : file d'attente dans le
- * processus + verrou fichier entre processus maestro. Le verrou mémorise le PID du Freebuff
- * lancé : si son maestro meurt, le suivant tue ce Freebuff orphelin avant de prendre la place.
- */
-
+/** Un verrou par profil, partagé entre processus. */
 export interface LockHolder {
   pid: number;
   taskId: string;
@@ -21,8 +17,6 @@ export interface FreebuffLease {
   setChild(pid: number | undefined, image?: string): void;
   release(): void;
 }
-
-let chain: Promise<void> = Promise.resolve();
 
 export function readHolder(lockFile: string): LockHolder | null {
   try {
@@ -40,55 +34,36 @@ function reapOrphan(holder: LockHolder): void {
   if (image && image.replace(/\.exe$/, '').endsWith(expected)) killTree(holder.childPid);
 }
 
-export async function acquireFreebuff(
-  lockFile: string,
-  taskId: string,
-  signal: AbortSignal,
-  onWait?: (holder: LockHolder | null) => void,
-): Promise<FreebuffLease> {
+export function tryAcquireFreebuff(lockFile: string, taskId: string): FreebuffLease | null {
   fs.mkdirSync(path.dirname(lockFile), { recursive: true });
-  // 1) file d'attente locale
-  const prev = chain;
-  let releaseLocal!: () => void;
-  const mine = new Promise<void>((r) => (releaseLocal = r));
-  chain = prev.then(() => mine);
-  const aborted = new Promise<'aborted'>((r) => {
-    if (signal.aborted) r('aborted');
-    signal.addEventListener('abort', () => r('aborted'), { once: true });
-  });
-  let waitingNotified = false;
-  const notify = (h: LockHolder | null) => {
-    if (waitingNotified) return;
-    waitingNotified = true;
-    onWait?.(h);
-  };
-  const ready = prev.then(() => 'ready' as const);
-  const first = await Promise.race([ready, new Promise<'pending'>((r) => setTimeout(() => r('pending'), 50))]);
-  if (first === 'pending') notify(null);
-  if ((await Promise.race([ready, aborted])) === 'aborted') {
-    releaseLocal();
-    throw new Error('cancelled');
-  }
-  // 2) verrou inter-processus
   const holderInfo: LockHolder = { pid: process.pid, taskId, since: new Date().toISOString() };
-  for (;;) {
-    if (signal.aborted) {
-      releaseLocal();
-      throw new Error('cancelled');
-    }
-    try {
-      fs.writeFileSync(lockFile, JSON.stringify(holderInfo), { flag: 'wx' });
-      break;
-    } catch {
-      const holder = readHolder(lockFile);
-      if (!holder || !processAlive(holder.pid) || (holder.pid === process.pid && holder.taskId !== taskId)) {
-        if (holder && holder.pid !== process.pid) reapOrphan(holder);
-        fs.rmSync(lockFile, { force: true });
-        continue;
+  const existing = readHolder(lockFile);
+  if (existing && processAlive(existing.pid)) return null;
+  const tmp = lockFile + '.' + randomUUID();
+  fs.writeFileSync(tmp, JSON.stringify(holderInfo), { flag: 'wx' });
+  try {
+    if (existing) {
+      // Un seul prétendant peut récupérer ce PID mort. Relire sous verrou.
+      const guard = lockFile + '.reap';
+      fs.linkSync(tmp, guard);
+      try {
+        const current = readHolder(lockFile);
+        if (!current || current.pid !== existing.pid || processAlive(current.pid)) return null;
+        reapOrphan(current);
+        fs.unlinkSync(lockFile);
+      } finally {
+        fs.unlinkSync(guard);
       }
-      notify(holder);
-      await new Promise((r) => setTimeout(r, 1000));
     }
+    fs.linkSync(tmp, lockFile);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') {
+      if (!readHolder(lockFile)) throw new Error('Verrou Freebuff illisible : ' + lockFile);
+      return null;
+    }
+    throw e;
+  } finally {
+    fs.unlinkSync(tmp);
   }
   let released = false;
   return {
@@ -96,14 +71,27 @@ export async function acquireFreebuff(
       if (released) return;
       holderInfo.childPid = pid;
       holderInfo.childImage = image ? path.basename(image) : undefined;
-      fs.writeFileSync(lockFile, JSON.stringify(holderInfo));
+      fs.writeFileSync(tmp, JSON.stringify(holderInfo));
+      fs.renameSync(tmp, lockFile);
     },
     release() {
       if (released) return;
       released = true;
       const h = readHolder(lockFile);
       if (h && h.pid === process.pid && h.taskId === taskId) fs.rmSync(lockFile, { force: true });
-      releaseLocal();
     },
   };
+}
+
+export async function acquireFreebuff(
+  lockFile: string, taskId: string, signal: AbortSignal, onWait?: (holder: LockHolder | null) => void,
+): Promise<FreebuffLease> {
+  while (!signal.aborted) {
+    const lease = tryAcquireFreebuff(lockFile, taskId);
+    if (lease) return lease;
+    onWait?.(readHolder(lockFile));
+    onWait = undefined;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error('cancelled');
 }

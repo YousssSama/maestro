@@ -37,6 +37,7 @@ export class SessionLedger {
     readonly file: string,
     readonly minutes: number,
     readonly perDay: number,
+    readonly otherFiles: string[] = [],
   ) {}
 
   private load(): SessionWindow[] {
@@ -66,10 +67,11 @@ export class SessionLedger {
     const windows = this.load();
     const active = windows.find((w) => Date.parse(w.start) <= now && now < Date.parse(w.end)) ?? null;
     const today = dayKey(now);
+    const others = this.otherFiles.map((file) => new SessionLedger(file, this.minutes, 0).status(now));
     return {
       active,
       remainingMs: active ? Date.parse(active.end) - now : 0,
-      usedToday: windows.filter((w) => dayKey(Date.parse(w.start)) === today).length,
+      usedToday: windows.filter((w) => dayKey(Date.parse(w.start)) === today).length + others.reduce((n, s) => n + s.usedToday, 0),
       perDay: this.perDay,
       minutes: this.minutes,
     };

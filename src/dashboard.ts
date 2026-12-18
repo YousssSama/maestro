@@ -11,6 +11,7 @@ import { readHolder } from './freebuff/lock.js';
 import { processAlive } from './freebuff/pty.js';
 import { resolveFreebuff } from './freebuff/resolve.js';
 import { ledgerFor } from './freebuff/worker.js';
+import { workers } from './freebuff/pool.js';
 import { ACTIVE_STATUSES, type TaskStore } from './store.js';
 import type { TaskManager } from './tasks.js';
 import { redactField, redactSecrets } from './redact.js';
@@ -92,6 +93,7 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
             version: fbVersion,
             error: fbError,
             auth: authStatus(o.cfg.freebuff.home).ok,
+            workers: workers(o.cfg),
             session: describeLedger(st),
             remainingMs: st.remainingMs,
             usedToday: st.usedToday,

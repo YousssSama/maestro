@@ -211,7 +211,7 @@ Paramètres utiles de `delegate` : `provider` (`freebuff` · `deepseek` · `open
 |---|---|---|
 | Coût | dépend de l’offre et du modèle | dépend du fournisseur et de l’usage |
 | Prérequis | CLI installée et connexion personnelle | clé selon le fournisseur |
-| Parallélisme | une session à la fois par verrou partagé | plusieurs places par processus, écritures sérialisées par dossier |
+| Parallélisme | 1 à 4 profils indépendants, un terminal par profil | plusieurs places par processus, écritures sérialisées par dossier |
 | Quota | fenêtres locales de 60 min par défaut, limites réelles gérées par Freebuff | limites du fournisseur |
 | Niveau de réflexion | `reasoning` : instant · balanced · high · max · ultra · auto (défaut : le plus poussé du modèle) | `MAESTRO_REASONING_EFFORT` |
 | Modèles | ceux de Freebuff (`maestro freebuff models`) ; non premium : `deepseek/deepseek-v4-flash`, `z-ai/glm-5.3-flash` | tout modèle avec appels d'outils |
@@ -263,6 +263,21 @@ l'existence de `credentials.json` (le jeton n'est jamais lu), `projects/<dossier
 le niveau de réflexion et, si tu imposes un modèle, `freebuffModel` ; tout est restauré à la fin de la
 tâche (même après un arrêt brutal).
 
+### Plusieurs workers Freebuff
+
+`maestro status` affiche les profils configurés, les fenêtres locales et les tâches. Maestro prévoit
+deux places par défaut. Le premier profil est celui de la CLI habituelle. Pour activer le deuxième
+si ton accord le permet, lance `maestro freebuff login 2` et termine la connexion. Les profils
+supplémentaires ont chacun un répertoire sous `~/.maestro/freebuff-workers/`, leurs réglages,
+leurs conversations et leur verrou. Maestro ne copie aucun jeton. L’existence d’un fichier de
+connexion reste une indication locale. Seul Freebuff peut confirmer la disponibilité simultanée.
+
+Lance des tâches dans des dossiers indépendants ou des worktrees distincts. Un même dossier
+reste sérialisé. Une reprise retrouve son profil. Un écran bloquant met le profil en pause.
+Après intervention, reprends la tâche ou lance `maestro freebuff unblock 2` pour le réactiver.
+Les autres profils disponibles traitent les tâches indépendantes. Le plafond local journalier
+s’applique à l’ensemble des profils. Les limites du fournisseur continuent de s’appliquer.
+
 ## 7. Configuration
 
 Par ordre de priorité : variables d'environnement, puis `~/.maestro/config.json` (à créer avec
@@ -274,6 +289,7 @@ Par ordre de priorité : variables d'environnement, puis `~/.maestro/config.json
 | `MAESTRO_FREEBUFF_MODEL` | modèle Freebuff imposé (`fournisseur/modèle`) | celui choisi dans Freebuff |
 | `MAESTRO_FREEBUFF_TURN_TIMEOUT` | délai max d'un tour (s) | 900 |
 | `MAESTRO_FREEBUFF_REASONING` | niveau de réflexion par défaut : `auto` · `instant` · `balanced` · `high` · `max` · `ultra` | `auto` |
+| `MAESTRO_FREEBUFF_WORKERS` | places Freebuff (`freebuff.workers`, de 1 à 4) | 2 |
 | `MAESTRO_FREEBUFF_SESSIONS_PER_DAY` / `_SESSION_MINUTES` | plafond **local** optionnel de sessions par jour (0 = aucun, Freebuff fait foi) / durée d'une session | 0 / 60 |
 | `MAESTRO_FREEBUFF_ALLOW_UNTESTED` | accepter une version non validée | non |
 | `MAESTRO_FREEBUFF_DEBUG_SCREEN` | enregistrer et afficher l’écran du terminal en diagnostic | non |
@@ -446,7 +462,7 @@ brief et suit la conversation. Quand la commande `verify` échoue, il peut renvo
 Freebuff pour correction, jusqu’à trois fois par défaut. La retransmission du terminal dans le
 tableau de bord est facultative et indépendante de cette autorisation.
 
-**Limites techniques.** Maestro traite une tâche Freebuff à la fois et suit ses propres fenêtres
+**Limites techniques.** Maestro traite une tâche Freebuff à la fois par profil et suit ses propres fenêtres
 de session. Il classe la tâche comme `blocked` lorsqu’il reconnaît une demande de
 connexion, de reprise de session, de confirmation de dépense, de vérification humaine ou un écran
 de limite, d’avertissement de compte ou de mise à jour obligatoire. Les
@@ -469,7 +485,7 @@ pour une tâche avec `provider: "freebuff"`.
  Toi ─► Claude Code (Opus) ──MCP stdio──► maestro (Node/TypeScript)
                                             │
    ┌────────────────────────────────────────┼───────────────────────────────────────────┐
-   │ TaskManager : files (globale Freebuff, par dossier), annulation, reprise, verrous    │
+   │ TaskManager : files (par profil Freebuff, par dossier), annulation, reprise, verrous    │
    │        │                                           │                                 │
    │        ▼ provider = freebuff                        ▼ provider = deepseek…           │
    │  FreebuffSession (pseudo-terminal)            Worker agentique ◄──► API OpenAI-compat │
@@ -497,7 +513,7 @@ pour une tâche avec `provider: "freebuff"`.
 | `src/freebuff/session.ts` | session : démarrage, collage du message, suivi, interruption, `--continue`, sortie |
 | `src/freebuff/model.ts` | `freebuffModel` : écriture puis restauration exacte (marqueur anti-crash) |
 | `src/freebuff/reasoning.ts` | niveaux de réflexion : libellés, choix selon le modèle, vérification à l'écran |
-| `src/freebuff/ledger.ts` · `lock.ts` | sessions d'une heure (plafond local optionnel) · un seul pseudo-terminal à la fois |
+| `src/freebuff/ledger.ts` · `lock.ts` | sessions d'une heure (plafond local optionnel) · un pseudo-terminal par profil |
 | `src/freebuff/worker.ts` | une passe de tâche Freebuff : tours, vérification, alertes, bilan |
 | `src/snapshot.ts` · `src/perimeter.ts` · `src/sentinel.ts` · `src/worktree.ts` · `src/redact.ts` | instantanés · hors périmètre · configurations exécutables · worktree · masquage des secrets |
 | `src/mcp.ts` · `src/tasks.ts` | serveur MCP · cycle de vie des tâches, verrous, vérification |
@@ -523,7 +539,7 @@ npm test           # compilation + suite locale (le test réel est ignoré sans 
 - `test/freebuff.e2e.test.ts` : TaskManager complet dans un **vrai pseudo-terminal**, avec un faux binaire
   (`test/fixtures/fake-freebuff.mjs`, réservé aux tests) : vérification et correction, `--continue`,
   connexion absente, écrans bloquants sans aucune touche, délai par tour avec arrêt de l'arbre (aucun
-  orphelin), annulation, file globale, écriture hors dossier, commande interdite, modèle restauré, version
+  orphelin), annulation, profils en parallèle, écriture hors dossier, commande interdite, modèle restauré, version
   non validée, lecture seule, worktree.
 - `test/freebuff.real.test.ts` : **le vrai binaire**, sans simulation (hello.c, vérification gcc, puis
   `task_continue`). Il consomme des tours de ta session, il ne tourne donc que sur demande :

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { repairHistory, runWorker, type WorkerEvent, type WorkerOutcome } from './agent.js';
 import { type MaestroConfig, PROVIDER_CHOICES, type ProviderConfig, providerFor } from './config.js';
 import { authStatus } from './freebuff/auth.js';
-import { acquireFreebuff, type FreebuffLease } from './freebuff/lock.js';
+import { PoolBlocked, reserve, workers } from './freebuff/pool.js';
+import { type FreebuffLease } from './freebuff/lock.js';
 import { isModelId } from './freebuff/model.js';
 import { isReasoningChoice, REASONING_CHOICES } from './freebuff/reasoning.js';
 import { freebuffBrief, freebuffFollowUp } from './freebuff/prompts.js';
@@ -356,7 +357,7 @@ export class TaskManager extends EventEmitter {
       throw err;
     }
     const auth = authStatus(this.cfg.freebuff.home);
-    if (!auth.ok) throw new TaskInputError(auth.reason!);
+    if (!auth.ok && !workers(this.cfg).some((w) => w.auth)) throw new TaskInputError(auth.reason!);
   }
 
   private checkVerification(mode: TaskMode, command?: string | null): string | undefined {
@@ -492,20 +493,21 @@ export class TaskManager extends EventEmitter {
     let lease: FreebuffLease | undefined;
     let releaseWs: (() => void) | undefined;
     try {
+      if (task.mode === 'code' || job.kind === 'freebuff') releaseWs = await this.acquireWorkspace(task.workspace, id, abort.signal);
+      task = this.store.get(id)!;
       if (job.kind === 'freebuff') {
-        // Un seul pseudo-terminal Freebuff à la fois sur la machine (file globale).
-        lease = await acquireFreebuff(path.join(this.locksDir, 'freebuff.lock'), id, abort.signal, (holder) =>
-          this.event(id, {
-            type: 'notice',
-            message: `En attente du pseudo-terminal Freebuff (une seule session à la fois)${holder ? ` — occupé par la tâche ${holder.taskId}` : ''}…`,
-          }),
+        const st = (task.freebuff ??= emptyFreebuffState());
+        const pinned = st.workerId ?? (st.chatId ? 1 : undefined);
+        const allocated = await reserve(this.cfg, id, abort.signal, pinned, () =>
+          this.event(id, { type: 'notice', message: 'En attente du pseudo-terminal Freebuff…' }),
         );
+        lease = allocated.lease;
+        st.workerId = allocated.profile.id;
+        st.blockKind = undefined;
+        this.event(id, { type: 'notice', message: 'Worker Freebuff #' + st.workerId });
       } else {
         slot = await this.acquireSlot(abort.signal);
       }
-      // Le verrou stabilise aussi la source pendant la copie de lecture seule.
-      if (task.mode === 'code' || job.kind === 'freebuff') releaseWs = await this.acquireWorkspace(task.workspace, id, abort.signal);
-      task = this.store.get(id)!;
       task.verify = this.checkVerification(task.mode, task.verify);
       if (task.runs > 1) this.assertNoDrift(task);
       task.status = 'running';
@@ -528,8 +530,8 @@ export class TaskManager extends EventEmitter {
     } catch (err) {
       task = this.store.get(id) ?? task;
       const cancelled = abort.signal.aborted;
-      task.status = cancelled ? 'cancelled' : 'failed';
-      task.reason = cancelled ? 'Annulée' : `Erreur interne : ${(err as Error).message}`;
+      task.status = cancelled ? 'cancelled' : err instanceof PoolBlocked ? 'blocked' : 'failed';
+      task.reason = cancelled ? 'Annulée' : err instanceof PoolBlocked ? err.message : `Erreur interne : ${(err as Error).message}`;
       task.endedAt = new Date().toISOString();
       this.update(task);
       this.event(id, { type: 'status', status: task.status, reason: task.reason });

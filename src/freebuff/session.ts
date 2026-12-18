@@ -413,11 +413,21 @@ export class FreebuffSession {
 }
 
 /** Environnement transmis à Freebuff : celui de l'utilisateur, sans les clés d'API des autres outils. */
-export function freebuffEnv(): NodeJS.ProcessEnv {
+export function freebuffEnv(manicode?: string, profile?: string): NodeJS.ProcessEnv {
   const drop = /^(MAESTRO_API_KEY|DEEPSEEK_API_KEY|OPENROUTER_API_KEY|ANTHROPIC_API_KEY|OPENAI_API_KEY|GITHUB_TOKEN|GH_TOKEN|NPM_TOKEN|AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN)$/i;
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) if (!drop.test(k)) env[k] = v;
   env.TERM = 'xterm-256color';
+  if (manicode) env.MAESTRO_FREEBUFF_HOME = manicode;
+  if (profile) {
+    for (const key of Object.keys(env)) {
+      if (/^(home|userprofile|xdg_config_home|appdata|localappdata)$/i.test(key)) delete env[key];
+    }
+    env.HOME = env.USERPROFILE = profile;
+    env.XDG_CONFIG_HOME = path.join(profile, '.config');
+    env.APPDATA = path.join(profile, 'AppData', 'Roaming');
+    env.LOCALAPPDATA = path.join(profile, 'AppData', 'Local');
+  }
   env.COLORTERM = env.COLORTERM || 'truecolor';
   return env;
 }

@@ -2,8 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { type MaestroConfig, PROVIDER_CHOICES, providerFor } from './config.js';
 import { authStatus } from './freebuff/auth.js';
-import { readHolder } from './freebuff/lock.js';
-import { processAlive } from './freebuff/pty.js';
+import { workers } from './freebuff/pool.js';
 import { effortLabel, KNOWN_MODEL_EFFORTS, REASONING_CHOICES } from './freebuff/reasoning.js';
 import { binaryName } from './freebuff/resolve.js';
 import { ledgerFor } from './freebuff/worker.js';
@@ -14,7 +13,7 @@ import { VERSION } from './version.js';
 export function capabilities(cfg: MaestroConfig, manager?: TaskManager) {
   const fb = cfg.freebuff;
   const session = ledgerFor(cfg).status();
-  const holder = readHolder(path.join(cfg.home, 'locks', 'freebuff.lock'));
+  const pool = workers(cfg);
   const apiProviders = PROVIDER_CHOICES.filter((p) => p !== 'freebuff').map((name) => {
     const p = providerFor(cfg, name);
     return { name, model: p.model, missingKey: needsApiKey(p) };
@@ -38,8 +37,10 @@ export function capabilities(cfg: MaestroConfig, manager?: TaskManager) {
       credentialsFilePresent: authStatus(fb.home).ok,
       configuredModel: fb.model ?? null,
       reasoning: { default: fb.reasoning, choices: REASONING_CHOICES, auto: 'highest-known', knownModelLevels },
-      maxConcurrent: 1,
-      busy: Boolean(holder && processAlive(holder.pid)),
+      maxConcurrent: pool.filter((w) => w.auth).length,
+      configuredWorkers: pool.length,
+      workers: pool.map(({ taskId, ...status }) => status),
+      busy: pool.some((w) => w.busy),
       localSession: {
         minutes: session.minutes, remainingSeconds: Math.floor(session.remainingMs / 1000),
         usedToday: session.usedToday, dailyLimit: session.perDay || null,

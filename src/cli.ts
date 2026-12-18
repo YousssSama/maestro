@@ -8,8 +8,10 @@ import { configTemplate, loadConfig, maskKey, type MaestroConfig } from './confi
 import { startDashboard } from './dashboard.js';
 import { authStatus } from './freebuff/auth.js';
 import { describeLedger } from './freebuff/ledger.js';
-import { acquireFreebuff, readHolder } from './freebuff/lock.js';
-import { loadPty, processAlive } from './freebuff/pty.js';
+import { spawnSync } from 'node:child_process';
+import { profile, workers } from './freebuff/pool.js';
+import { acquireFreebuff } from './freebuff/lock.js';
+import { loadPty } from './freebuff/pty.js';
 import { FreebuffUnavailable, resolveFreebuff, whereLauncher } from './freebuff/resolve.js';
 import { FreebuffBlocked, FreebuffSession, freebuffEnv } from './freebuff/session.js';
 import { ledgerFor } from './freebuff/worker.js';
@@ -39,6 +41,9 @@ Commandes principales
   dashboard [--port N]        Ouvre le tableau de bord web local (défaut 4317)
   doctor                      Vérifie Freebuff (binaire, version, connexion, PTY) et le worker API
   capabilities                Capacités locales et limites en JSON, sans session distante
+  status                      Workers, sessions et tâches récentes
+  freebuff login <n>          Connexion interactive du profil n
+  freebuff unblock <n>        Remettre un profil en service après intervention
   freebuff status             État Freebuff : version, connexion, file d'attente, sessions du jour
   freebuff models             Modèles proposés par Freebuff (menu /model, sans sélection ni tour)
   init                        Crée ~/.maestro/config.json (modèle commenté dans le README)
@@ -258,11 +263,10 @@ function freebuffReport(cfg: MaestroConfig, lines: string[], ok: (s: string) => 
     const launcher = whereLauncher();
     if (launcher) lines.push(`  Lanceur npm : ${launcher}`);
   }
-  const auth = authStatus(cfg.freebuff.home);
-  if (auth.ok) lines.push(`  ${ok('Connexion : session Freebuff présente (jeton non lu)')}`);
-  else {
+  const pool = workers(cfg);
+  if (!pool.some((w) => w.auth)) {
     usable = false;
-    lines.push(`  ${ko(auth.reason!)}`);
+    lines.push('  ' + ko(authStatus(cfg.freebuff.home).reason!));
   }
   try {
     lines.push(`  ${ok(`Pseudo-terminal : ${loadPty().name}`)}`);
@@ -270,15 +274,33 @@ function freebuffReport(cfg: MaestroConfig, lines: string[], ok: (s: string) => 
     usable = false;
     lines.push(`  ${ko((err as Error).message)}`);
   }
-  const holder = readHolder(path.join(cfg.home, 'locks', 'freebuff.lock'));
-  if (holder && processAlive(holder.pid)) lines.push(`  File : pseudo-terminal occupé par la tâche ${holder.taskId} (maestro pid ${holder.pid})`);
-  else lines.push('  File : libre');
-  lines.push(`  ${describeLedger(ledgerFor(cfg).status())}`);
+  for (const w of pool) {
+    const state = w.busy ? 'tâche ' + w.taskId : !w.auth ? 'connexion requise' : w.paused ? 'en pause' : w.limited ? 'plafond atteint' : 'libre';
+    lines.push('  #' + w.id + ' ' + state + ' · ' + describeLedger(ledgerFor(cfg, w.id).status()));
+  }
   lines.push(`  Modèle : ${cfg.freebuff.model ?? 'celui choisi dans Freebuff'} · réflexion ${cfg.freebuff.reasoning} · délai par tour ${cfg.freebuff.turnTimeoutSec}s · relances ${cfg.freebuff.autoFixAttempts}`);
   return usable;
 }
 
-async function freebuffCommand(cfg: MaestroConfig, sub: string | undefined): Promise<number> {
+async function freebuffCommand(cfg: MaestroConfig, sub: string | undefined, target?: string): Promise<number> {
+  if (sub === 'login' || sub === 'unblock') {
+    const id = Number(target);
+    if (!workers(cfg).some((w) => w.id === id)) throw new TaskInputError('Numéro de profil Freebuff non configuré.');
+    const p = profile(cfg, id);
+    const lease = await acquireFreebuff(p.lock, 'freebuff-' + sub, new AbortController().signal);
+    try {
+      if (sub === 'login') {
+        const bin = resolveFreebuff(cfg.freebuff);
+        fs.mkdirSync(p.home, { recursive: true, mode: 0o700 });
+        const result = spawnSync(bin.command, [...bin.args, 'login'], {
+          stdio: 'inherit', env: freebuffEnv(p.home, p.profileHome), cwd: p.root,
+        });
+        if (result.status !== 0 || !authStatus(p.home).ok) throw new TaskInputError('Connexion du profil non confirmée.');
+      }
+      fs.rmSync(p.paused, { force: true });
+      return 0;
+    } finally { lease.release(); }
+  }
   if (sub === 'status' || !sub) {
     const lines: string[] = [];
     const usable = freebuffReport(cfg, lines, (s) => `${green('✓')} ${s}`, (s) => `${red('✕')} ${s}`);
@@ -376,11 +398,16 @@ async function main(): Promise<number> {
 
   if (cmd === 'install-skill') return installSkill();
   if (cmd === 'doctor') return doctor(cfg);
-  if (cmd === 'freebuff') return freebuffCommand(cfg, p.positional.shift());
+  if (cmd === 'freebuff') return freebuffCommand(cfg, p.positional.shift(), p.positional.shift());
 
   const store = new TaskStore(cfg.home);
   const manager = new TaskManager(cfg, store);
 
+  if (cmd === 'status') {
+    const code = await freebuffCommand(cfg, 'status');
+    process.stdout.write(formatList(manager.list({ limit: 20 })) + '\n');
+    return code;
+  }
   if (cmd === 'dashboard') {
     const port = flagInt(p, 'port') ?? cfg.dashboard.port;
     const url = await startDashboard({ cfg, store, manager, port });

@@ -23,6 +23,8 @@ export interface VerifyResult {
 
 /** État propre au worker Freebuff. */
 export interface FreebuffTaskState {
+  workerId?: number;
+  blockKind?: string;
   /** Conversation Freebuff (reprise par freebuff --continue <chatId>). */
   chatId?: string;
   version?: string;
