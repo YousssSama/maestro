@@ -30,7 +30,7 @@ const red = c('31');
 const blue = c('34');
 const yellow = c('33');
 
-const HELP = `maestro ${VERSION} — Opus orchestre, un worker gratuit ou bon marché exécute.
+const HELP = `maestro ${VERSION} — Opus orchestre, Freebuff ou un worker API exécute.
 
 Usage : maestro <commande> [options]
 

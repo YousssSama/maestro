@@ -11,7 +11,7 @@ export function systemPrompt(opts: { mode: TaskMode; shell: ShellInfo; workspace
       : `Commands run in ${opts.shell.kind === 'powershell' ? 'Windows PowerShell 5.1' : 'cmd.exe'}: use that syntax.`;
 
   const common = `You are a senior software engineer working as the EXECUTOR inside "maestro".
-An orchestrator (a stronger model) wrote the task brief below and will review your work: the diff, the verification command result and your final summary.
+The orchestrator wrote the task brief below and will review your work: the diff, the verification command result and your final summary.
 
 Environment
 - Workspace root: ${opts.workspace} (${os}). All paths you pass to tools are relative to this root; you cannot access anything outside it.
@@ -52,7 +52,7 @@ export function buildBrief(opts: {
   const parts = [`# Task brief\n\n${opts.task.trim()}`];
   if (opts.verify) {
     parts.push(
-      `# Acceptance check\n\nWhen you call finish, maestro will automatically run:\n\n    ${opts.verify}\n\nin the workspace root. The task only counts as done if it exits with code 0, so run it yourself before finishing.`,
+      `# Acceptance check\n\nWhen you call finish, maestro will automatically run:\n\n    ${opts.verify}\n\nin the workspace root. The task only counts as done if it exits with code 0, so avoid redundant runs.`,
     );
   }
   if (opts.contextFiles.length) {
@@ -89,5 +89,5 @@ Output (tail):
 ${output}
 \`\`\`
 
-Diagnose the root cause, fix it (do not weaken or delete the check or the tests unless the brief explicitly allows it), run the check again yourself, then call finish.`;
+Diagnose the root cause, fix it (do not weaken or delete the check or the tests unless the brief explicitly allows it), then call finish so Maestro can rerun the check.`;
 }

@@ -410,7 +410,7 @@
       else if (t.mode === 'code' && !active) body += '<div class="block"><h3>Vérification</h3>Non vérifié par Maestro. Aucune commande fournie.</div>';
     }
     if (state.tab === 'diff') body = state.diffFor === t.id + ':' + t.updatedAt ? renderDiff(state.diff) : '<p class="muted">Chargement du diff…</p>';
-    if (state.tab === 'brief') body = `<div class="block"><h3>Brief initial</h3><div class="prose">${esc(t.brief)}</div></div>${t.contextFiles && t.contextFiles.length ? `<div class="block"><h3>Fichiers préchargés</h3><div class="m">${t.contextFiles.map(esc).join('<br>')}</div></div>` : ''}`;
+    if (state.tab === 'brief') body = `<div class="block"><h3>Brief initial</h3><div class="prose">${esc(t.brief)}</div></div>${t.contextFiles && t.contextFiles.length ? `<div class="block"><h3>Fichiers de contexte</h3><div class="m">${t.contextFiles.map(esc).join('<br>')}</div></div>` : ''}`;
 
     const scroller = el;
     const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
