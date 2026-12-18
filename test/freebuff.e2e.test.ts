@@ -53,6 +53,7 @@ const node = (code: string) => `node -e "${code}"`;
 
 describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
   it("tableau de bord : état de Freebuff, tours, écran retransmis (texte brut)", async () => {
+    setup({ debugScreen: true });
     const t = await run({ task: '@write a.txt A', workspace: ws });
     expect(t.status).toBe('done');
     const port = 43170 + Math.floor(Math.random() * 500);
@@ -71,6 +72,8 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     // Défense en profondeur : même un screen.txt écrit sans masquage sort masqué.
     fs.writeFileSync(path.join(home, 'tasks', t.id, 'screen.txt'), 'TOKEN=sk-or-v1-abcdefghijklmnopqrstuvwxyz0123');
     expect(await (await fetch(url + '/api/tasks/' + t.id + '/screen')).text()).not.toMatch(/abcdefghijklmnop/);
+    cfg.freebuff.debugScreen = false;
+    expect((await fetch(url + '/api/tasks/' + t.id + '/screen')).status).toBe(404);
   }, 60_000);
 
   it('tour complet : fichiers, vérification, réponse, diff puis revert', async () => {
@@ -85,7 +88,7 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(t.verifyResult?.passed).toBe(true);
     const ev = events(t.id).map((e) => e.type);
     expect(ev).toEqual(expect.arrayContaining(['turn_start', 'step', 'tool_call', 'assistant', 'turn_end', 'verify_end']));
-    expect(fs.readFileSync(path.join(home, 'tasks', t.id, 'screen.txt'), 'utf8')).toContain('/model to change');
+    expect(fs.existsSync(path.join(home, 'tasks', t.id, 'screen.txt'))).toBe(false);
     expect(manager.diff(t.id)).toContain('+Hello');
     manager.revert(t.id);
     expect(fs.existsSync(path.join(ws, 'hello.txt'))).toBe(false);

@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FreebuffConfig } from '../config.js';
+import { redactSecrets } from '../redact.js';
 import { LOGIN_HINT } from './auth.js';
 import { killTree, processAlive, PtyProcess } from './pty.js';
 import { chatsDir, type FreebuffBinary } from './resolve.js';
@@ -200,13 +201,15 @@ export class FreebuffSession {
   }
 
   private screenTail(n = 12): string {
-    return this.pty
+    if (!this.o.fb.debugScreen) return '';
+    const tail = this.pty
       .screen()
       .split('\n')
       .map((l) => l.trimEnd())
       .filter((l) => l.trim())
       .slice(-n)
       .join('\n');
+    return redactSecrets(tail);
   }
 
   /** Repère le dossier de conversation et surveille les journaux de démarrage (absence de jeton). */

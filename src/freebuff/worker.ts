@@ -45,7 +45,6 @@ export function emptyFreebuffState(): FreebuffTaskState {
   return { turns: 0, latenciesMs: [], credits: 0 };
 }
 
-/** Écran retransmis au tableau de bord (fichier de la tâche, réécrit à chaque changement). */
 /** Copie de l'écran pour le tableau de bord, secrets masqués (Freebuff peut afficher un .env ou une clé). */
 export function screenWriter(dir: string): (text: string) => void {
   const file = path.join(dir, 'screen.txt');
@@ -155,7 +154,7 @@ export async function runFreebuffRun(d: FreebuffRunDeps): Promise<void> {
       continueId: st.chatId,
       env: freebuffEnv(),
       signal,
-      onScreen: screenWriter(d.store.dir(task.id)),
+      onScreen: fb.debugScreen ? screenWriter(d.store.dir(task.id)) : undefined,
       onSpawn: (pid) => d.lease.setChild(pid, bin.command),
     });
     st.chatId = session.chatId ?? st.chatId;

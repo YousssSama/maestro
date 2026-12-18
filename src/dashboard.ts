@@ -83,6 +83,7 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
           version: VERSION,
           defaultProvider: o.cfg.defaultProvider,
           freebuff: {
+            debugScreen: o.cfg.freebuff.debugScreen,
             version: fbVersion,
             error: fbError,
             auth: authStatus(o.cfg.freebuff.home).ok,
@@ -136,6 +137,7 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
           return send(res, 200, { task, events: o.store.events(id, 600) });
         }
         if (req.method === 'GET' && parts[3] === 'screen') {
+          if (!o.cfg.freebuff.debugScreen) return send(res, 404, { error: 'Écran de diagnostic désactivé' });
           let screen = '';
           try {
             screen = fs.readFileSync(path.join(o.store.dir(id), 'screen.txt'), 'utf8');

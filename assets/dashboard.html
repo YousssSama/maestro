@@ -382,11 +382,13 @@
     const v = t.verifyResult;
 
     const fbt = t.provider === 'freebuff';
+    const showScreen = fbt && state.info?.freebuff?.debugScreen;
+    if (!showScreen && state.tab === 'screen') state.tab = 'activity';
     const fb = t.freebuff || { turns: 0, latenciesMs: [] };
     const lat = fb.latenciesMs.length ? fb.latenciesMs.reduce((a, b) => a + b, 0) / fb.latenciesMs.length : 0;
     const tabs = [
       ['activity', 'Activité', events.length],
-      ...(fbt ? [['screen', 'Écran Freebuff', '']] : []),
+      ...(showScreen ? [['screen', 'Diagnostic Freebuff', '']] : []),
       ['report', 'Rapport', ''],
       ...(t.mode === 'code' || t.files.length ? [['diff', 'Diff', t.files.length]] : []),
       ['brief', 'Brief', ''],
@@ -451,7 +453,7 @@
     try {
       state.detail = await getJSON('/api/tasks/' + encodeURIComponent(state.selected));
       if (state.tab === 'diff') await loadDiff();
-      if (state.tab === 'screen') await loadScreen();
+      if (state.tab === 'screen' && state.info?.freebuff?.debugScreen) await loadScreen();
       renderDetail();
     } catch { /* ignore */ }
   }
@@ -467,7 +469,7 @@
   }
 
   async function loadScreen() {
-    if (!state.selected) return;
+    if (!state.selected || !state.info?.freebuff?.debugScreen) return;
     const r = await fetch('/api/tasks/' + encodeURIComponent(state.selected) + '/screen', { cache: 'no-store' });
     state.screen = r.ok ? await r.text() : '';
   }

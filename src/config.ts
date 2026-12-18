@@ -63,6 +63,8 @@ export interface FreebuffConfig {
   /** Versions validées de bout en bout avec maestro ; les autres sont refusées sauf allowUntestedVersion. */
   testedVersions: string[];
   allowUntestedVersion: boolean;
+  /** Diagnostic facultatif. En mode normal, aucune copie de l'écran du terminal. */
+  debugScreen: boolean;
   /** Recherche d'écritures hors du dossier de travail (mtime) après chaque tour. */
   perimeterScan: boolean;
   perimeterRoots?: string[];
@@ -136,6 +138,7 @@ const DEFAULT_FREEBUFF: Omit<FreebuffConfig, 'home'> = {
   autoFixAttempts: 3,
   testedVersions: FREEBUFF_TESTED_VERSIONS,
   allowUntestedVersion: false,
+  debugScreen: false,
   perimeterScan: true,
   cols: 120,
   rows: 40,
@@ -249,6 +252,7 @@ export function loadConfig(): MaestroConfig {
   freebuff.sessionMinutes = envInt('MAESTRO_FREEBUFF_SESSION_MINUTES') ?? freebuff.sessionMinutes;
   freebuff.allowUntestedVersion = envBool('MAESTRO_FREEBUFF_ALLOW_UNTESTED') ?? freebuff.allowUntestedVersion;
   freebuff.perimeterScan = envBool('MAESTRO_FREEBUFF_PERIMETER_SCAN') ?? freebuff.perimeterScan;
+  freebuff.debugScreen = envBool('MAESTRO_FREEBUFF_DEBUG_SCREEN') ?? (fbFile.debugScreen === true);
 
   const defaultProvider = (process.env.MAESTRO_DEFAULT_PROVIDER?.trim() || file.defaultProvider || 'freebuff').toLowerCase();
   if (!(PROVIDER_CHOICES as readonly string[]).includes(defaultProvider)) {
@@ -315,6 +319,7 @@ export function configTemplate(): string {
         sessionsPerDay: DEFAULT_FREEBUFF.sessionsPerDay,
         autoFixAttempts: DEFAULT_FREEBUFF.autoFixAttempts,
         perimeterScan: true,
+        debugScreen: false,
       },
       provider: 'deepseek',
       model: 'deepseek-flash',
