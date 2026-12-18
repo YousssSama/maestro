@@ -217,10 +217,10 @@ Les tâches "code" d'un même dossier s'exécutent l'une après l'autre ; les t�
     {
       title: 'Annuler les modifications d\'une tâche',
       description:
-        "Restaure l'état d'origine de tous les fichiers créés/modifiés/supprimés par la tâche (Freebuff : d'après l'instantané pris avant chaque tour ; worktree : supprime le worktree). Les fichiers retouchés depuis la fin de la tâche sont ignorés sauf si force=true. Les changements hors dossier suivi (dossiers ignorés comme node_modules, fichiers très volumineux) ne sont pas couverts.",
+        "Restaure les fichiers couverts par le journal ou supprime le worktree de la tâche. Préserve les retouches externes par défaut. Les chemins ignorés, les originaux sensibles et les changements hors journal peuvent nécessiter une intervention manuelle.",
       inputSchema: {
         task_id: z.string(),
-        force: z.boolean().optional().describe('Écrase aussi les fichiers modifiés depuis la fin de la tâche.'),
+        force: z.boolean().optional().describe('Destructif. Autorisation explicite requise pour écraser les retouches ou supprimer un worktree modifié.'),
       },
       annotations: { destructiveHint: true },
     },

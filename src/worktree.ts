@@ -58,15 +58,23 @@ export function createWorktree(source: string, home: string, taskId: string): Wo
   return { path: path.join(root, relInRepo), root, source: path.resolve(source), repoTop, head, dirtySource };
 }
 
-export function removeWorktree(info: WorktreeInfo): void {
-  try {
-    git(['worktree', 'remove', '--force', info.root], info.repoTop);
-  } catch {
-    fs.rmSync(info.root, { recursive: true, force: true });
-    try {
-      git(['worktree', 'prune'], info.repoTop);
-    } catch {
-      /* rien à nettoyer */
-    }
+/** Le worktree entier disparaîtra. Refuser les chemins hors journal, même ignorés par Git. */
+export function worktreeDrift(info: WorktreeInfo, paths: string[]): string[] {
+  const known = new Set(paths.map((p) => path.resolve(info.path, p)));
+  const drift: string[] = [];
+  if (git(['rev-parse', 'HEAD'], info.root) !== info.head) drift.push('HEAD');
+  const status = execFileSync('git', ['-C', info.root, 'status', '--porcelain=v1', '-z', '--no-renames', '--ignored', '--untracked-files=all'], {
+    encoding: 'utf8', windowsHide: true, timeout: 60_000,
+  });
+  for (const row of status.split('\0')) {
+    if (!row) continue;
+    const rel = row.slice(3);
+    if (![' ', '?', '!'].includes(row[0]!) || !known.has(path.resolve(info.root, rel))) drift.push(rel);
   }
+  return drift;
+}
+
+export function removeWorktree(info: WorktreeInfo): void {
+  // Un refus de Git (verrou, dossier remplacé…) doit préserver le répertoire.
+  git(['worktree', 'remove', '--force', info.root], info.repoTop);
 }

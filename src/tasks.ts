@@ -20,7 +20,7 @@ import { ACTIVE_STATUSES, isPidAlive, newTaskId, type Task, type TaskStore } fro
 import { ToolRuntime, type TaskMode } from './tools.js';
 import { runVerification } from './verify.js';
 import { Workspace } from './workspace.js';
-import { createWorktree, removeWorktree, WorktreeError } from './worktree.js';
+import { createWorktree, removeWorktree, worktreeDrift, WorktreeError } from './worktree.js';
 
 export interface DelegateInput {
   task: string;
@@ -100,6 +100,14 @@ export class TaskManager extends EventEmitter {
     let ws = Workspace.open(input.workspace);
     const mode: TaskMode = input.mode ?? 'code';
     const id = newTaskId();
+    const requestedModel = input.model?.trim();
+    if (isFreebuff && requestedModel && !isModelId(requestedModel)) {
+      throw new TaskInputError(`Modèle Freebuff invalide : "${requestedModel}" (attendu : fournisseur/modèle, ex. deepseek/deepseek-v4-flash — voir \`maestro freebuff models\`).`);
+    }
+    const reasoning = input.reasoning?.trim().toLowerCase();
+    if (reasoning && !isReasoningChoice(reasoning)) {
+      throw new TaskInputError(`Niveau de réflexion inconnu : "${input.reasoning}" (attendu : ${REASONING_CHOICES.join(', ')}).`);
+    }
     let worktree: Task['worktree'];
     if (input.worktree) {
       try {
@@ -108,14 +116,6 @@ export class TaskManager extends EventEmitter {
         throw new TaskInputError((err as WorktreeError).message);
       }
       ws = Workspace.open(worktree.path);
-    }
-    const requestedModel = input.model?.trim();
-    if (isFreebuff && requestedModel && !isModelId(requestedModel)) {
-      throw new TaskInputError(`Modèle Freebuff invalide : "${requestedModel}" (attendu : fournisseur/modèle, ex. deepseek/deepseek-v4-flash — voir \`maestro freebuff models\`).`);
-    }
-    const reasoning = input.reasoning?.trim().toLowerCase();
-    if (reasoning && !isReasoningChoice(reasoning)) {
-      throw new TaskInputError(`Niveau de réflexion inconnu : "${input.reasoning}" (attendu : ${REASONING_CHOICES.join(', ')}).`);
     }
     const now = new Date().toISOString();
     const task: Task = {
@@ -302,7 +302,14 @@ export class TaskManager extends EventEmitter {
 
   private revertLocked(task: Task, force: boolean) {
     if (task.worktree) {
-      // Worktree jetable : annuler, c'est le supprimer (le dossier de l'utilisateur n'a jamais été touché).
+      if (!force && fs.existsSync(task.worktree.root)) {
+        const journal = new Journal(this.store.dir(task.id), Workspace.open(task.workspace));
+        const skipped = [...new Set([...journal.drifted(), ...worktreeDrift(task.worktree, journal.paths())])];
+        if (skipped.length) {
+          this.event(task.id, { type: 'reverted', reverted: [], skipped });
+          return { reverted: [], skipped, task };
+        }
+      }
       const reverted = task.files.map((f) => f.path);
       if (fs.existsSync(task.worktree.root)) removeWorktree(task.worktree);
       task.files = [];

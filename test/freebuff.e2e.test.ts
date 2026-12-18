@@ -280,6 +280,11 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(fs.existsSync(path.join(ws, 'wt.txt'))).toBe(false);
     expect(fs.existsSync(path.join(t.workspace, 'wt.txt'))).toBe(true);
     expect(fs.readFileSync(path.join(home, 'tasks', t.id, 'changes.patch'), 'utf8')).toContain('+from-worktree');
+    const added = path.join(t.workspace, 'human.txt');
+    fs.writeFileSync(added, 'humain');
+    expect(manager.revert(t.id).skipped).toContain('human.txt');
+    expect(fs.readFileSync(added, 'utf8')).toBe('humain');
+    fs.unlinkSync(added);
     manager.revert(t.id);
     expect(fs.existsSync(t.worktree!.root)).toBe(false);
     expect(manager.diff(t.id)).toMatch(/Worktree supprimé/);

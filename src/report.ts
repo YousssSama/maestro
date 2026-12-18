@@ -57,7 +57,7 @@ export function headline(t: Task): string {
 export function formatReport(t: Task, opts: { hint?: boolean; session?: string } = {}): string {
   const lines: string[] = [headline(t), `Titre : ${t.title}`, `Dossier : ${t.workspace}`];
   if (t.worktree) {
-    lines.push(`Worktree jetable (dossier d'origine intact) : ${t.worktree.root} · base ${t.worktree.head.slice(0, 10)} · source ${t.worktree.source}`);
+    lines.push(`Worktree jetable : ${t.worktree.root} · base ${t.worktree.head.slice(0, 10)} · source ${t.worktree.source}`);
     if (t.worktree.dirtySource) lines.push("  ⚠ Le dossier d'origine avait des modifications non commitées : elles ne sont pas dans le worktree.");
   }
   if (opts.session && t.provider === 'freebuff') lines.push(opts.session);
@@ -108,7 +108,7 @@ export function formatReport(t: Task, opts: { hint?: boolean; session?: string }
     if (t.mode === 'code' && t.files.length) next.push(`task_diff (relecture, éventuellement fichier par fichier)`);
     next.push(t.provider === 'freebuff' ? 'task_continue (reprend la conversation Freebuff, --continue)' : 'task_continue (corrections / suite, même contexte worker)');
     if (t.worktree && t.files.length) next.push(`appliquer : git -C "${t.worktree.source}" apply "<maestro>/tasks/${t.id}/changes.patch"`);
-    if (t.files.length) next.push(t.worktree ? 'task_revert (supprime le worktree)' : 'task_revert (tout annuler)');
+    if (t.files.length) next.push(t.worktree ? 'task_revert (suppression du worktree après contrôle)' : 'task_revert (fichiers couverts)');
     lines.push('', `Suite possible : ${next.join(' · ')}`);
   }
   return lines.join('\n');
