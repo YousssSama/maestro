@@ -75,7 +75,7 @@ Les autorisations et les règles de sécurité s’appliquent à chaque stratég
   locales non commitées restent dans le dossier source.
 - **Alertes de sécurité** : écritures hors du dossier, commandes normalement interdites exécutées par
   Freebuff, lecture seule non respectée, fichiers non annulables.
-- **Niveau de réflexion au choix** par tâche (`reasoning` : Instant, Balanced, High, Max, Ultra, ou
+- **Niveau de réflexion au choix** par tâche (`reasoning` : Adaptive, Instant, Balanced, High, Max, Ultra, ou
   `auto` = le plus poussé que le modèle accepte), comme le sélecteur de Freebuff.
 - **Supervision Freebuff** avec file d’attente, suivi des fenêtres de session, reconnaissance des
   écrans bloquants, délai par tour et arrêt de l’arbre de processus.
@@ -215,7 +215,7 @@ Paramètres utiles de `delegate` : `provider` (`freebuff` · `deepseek` · `open
 | Prérequis | CLI installée et connexion personnelle | clé selon le fournisseur |
 | Parallélisme | 1 à 4 profils indépendants, un terminal par profil | plusieurs places par processus, écritures sérialisées par dossier |
 | Quota | fenêtres locales de 60 min par défaut, limites réelles gérées par Freebuff | limites du fournisseur |
-| Niveau de réflexion | `reasoning` : instant · balanced · high · max · ultra · auto (défaut : le plus poussé du modèle) | `MAESTRO_REASONING_EFFORT` |
+| Niveau de réflexion | `reasoning` : adaptive (défaut) · instant · balanced · high · max · ultra · auto (maximum) | `MAESTRO_REASONING_EFFORT` |
 | Modèles | ceux de Freebuff (`maestro freebuff models`) ; non premium : `deepseek/deepseek-v4-flash`, `z-ai/glm-5.3-flash` | tout modèle avec appels d'outils |
 | `readonly` | copie temporaire filtrée | outils de lecture uniquement |
 | Contrôle des écritures | instantanés et alertes après le tour | contrôle des chemins des outils de fichiers |
@@ -234,7 +234,17 @@ journal ou de l'écran peut changer) ; `MAESTRO_FREEBUFF_ALLOW_UNTESTED=1` force
 
 Chaque modèle Freebuff accepte certains niveaux de réflexion (`Tab reasoning` dans le menu `/model`,
 sélecteur de Freebuff Desktop). Opus le choisit par tâche avec `reasoning` (ou `--reasoning` en CLI) ;
-défaut : `auto`, le plus poussé que le modèle accepte.
+le nouveau défaut `adaptive` choisit Balanced pour une lecture courte ou un renommage, High
+pour une implémentation usuelle et Max pour une tâche complexe ou une nouvelle passe. Un
+réglage explicite reste prioritaire. `auto` conserve le maximum connu du modèle. Chaque choix
+est appliqué au lancement du processus, les corrections dans le même terminal gardent ce réglage.
+
+Avec `alternatives: 3` (`maestro run "Conception du chrono" --alternatives 3`), le worker
+compare plusieurs architectures en lecture seule. Opus tranche ensuite. Le réglage accepte
+deux à quatre propositions. Si une fenêtre récente de Claude atteint 75 % ou 90 % d’utilisation,
+`maestro_capabilities` recommande respectivement une délégation accrue ou le regroupement des
+recherches. Le brief demande alors une synthèse concise. Les relevés anciens ou expirés sont
+écartés. Le fournisseur choisi reste le même.
 
 | Modèle (0.2.39) | Niveaux | `auto` |
 |---|---|---|
@@ -313,7 +323,7 @@ Par ordre de priorité : variables d'environnement, puis `~/.maestro/config.json
 | `MAESTRO_DEFAULT_PROVIDER` | worker de `delegate` sans `provider` | `freebuff` |
 | `MAESTRO_FREEBUFF_MODEL` | modèle Freebuff imposé (`fournisseur/modèle`) | celui choisi dans Freebuff |
 | `MAESTRO_FREEBUFF_TURN_TIMEOUT` | délai max d'un tour (s) | 900 |
-| `MAESTRO_FREEBUFF_REASONING` | niveau de réflexion par défaut : `auto` · `instant` · `balanced` · `high` · `max` · `ultra` | `auto` |
+| `MAESTRO_FREEBUFF_REASONING` | niveau de réflexion par défaut : `adaptive` · `auto` · `instant` · `balanced` · `high` · `max` · `ultra` | `adaptive` |
 | `MAESTRO_FREEBUFF_WORKERS` | places Freebuff (`freebuff.workers`, de 1 à 4) | 2 |
 | `MAESTRO_FREEBUFF_SESSIONS_PER_DAY` / `_SESSION_MINUTES` | plafond **local** optionnel de sessions par jour (0 = aucun, Freebuff fait foi) / durée d'une session | 0 / 60 |
 | `MAESTRO_FREEBUFF_ALLOW_UNTESTED` | accepter une version non validée | non |

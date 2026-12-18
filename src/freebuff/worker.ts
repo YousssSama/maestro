@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { MaestroConfig } from '../config.js';
 import { gitDelta, gitSnapshot } from '../gitdelta.js';
+import { effortFor } from '../strategy.js';
 import { ChangeAudit } from '../changeaudit.js';
 import { Journal } from '../journal.js';
 import { defaultPerimeter, outsideToolWrites, scanOutside } from '../perimeter.js';
@@ -153,7 +154,10 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
     const quota = ledger.status();
     if (!quota.active && quota.perDay > 0 && quota.usedToday >= quota.perDay) ledger.begin(task.id); // lève QuotaExhausted
     const wantedModel = task.model && isModelId(task.model) ? task.model : undefined;
-    const choice = task.reasoning && isReasoningChoice(task.reasoning) ? task.reasoning : fb.reasoning;
+    const requested = task.reasoning && isReasoningChoice(task.reasoning) ? task.reasoning : fb.reasoning;
+    const choice = requested === 'adaptive' ? effortFor(task) : requested;
+    task.selectedEffort = choice;
+    if (requested === 'adaptive') d.event({ type: 'decision', message: 'Réflexion adaptative — ' + choice });
     const plan: ReasoningPlan = planReasoning(choice, wantedModel);
     const efforts = Object.fromEntries(Object.entries(plan.efforts).map(([id, p]) => [id, p.effort]));
     model = applySettings(fb.home, { model: wantedModel, efforts }, worker.marker);

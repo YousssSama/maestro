@@ -58,6 +58,16 @@ describe('TaskManager — bout en bout avec un faux fournisseur', () => {
     expect((await manager.wait(resumed.id, 10000)).verifyResult?.passed).toBe(true);
   });
 
+  it('demande des architectures au worker sans lui donner les outils d’écriture', async () => {
+    const { ws, manager, mock } = await env(() => ({ content: 'Trois solutions' }));
+    expect(() => manager.start({ task: 'choix', workspace: ws, alternatives: 3, mode: 'code' })).toThrow(/lecture seule/);
+    const t = manager.start({ task: 'choix', workspace: ws, alternatives: 3 });
+    expect(t.mode).toBe('readonly');
+    expect((await manager.wait(t.id, 10000)).status).toBe('done');
+    expect(mock.requests[0]!.messages[1]!.content).toContain('Compare 3 distinct architectures');
+    expect(mock.requests[0]!.tools!.map((t) => t.function.name)).not.toContain('write_file');
+  });
+
   it('recalcule les places API, le verrou et le plafond local sans ouvrir de session distante', async () => {
     const { ws, manager } = await env(() => ({ tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'OK' } }] }), { maxConcurrent: 1 });
     const cfg = manager.cfg;

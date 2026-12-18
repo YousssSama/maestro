@@ -49,7 +49,7 @@ export interface FreebuffConfig {
   binArgs: string[];
   /** Modèle Freebuff imposé (id, ex. "deepseek/deepseek-v4-flash") ; absent = celui choisi dans Freebuff. */
   model?: string;
-  /** Niveau de réflexion par défaut : auto (le plus poussé du modèle), instant, balanced, high, max, ultra. */
+  /** Niveau de réflexion par défaut : adaptive, auto (le plus poussé du modèle), instant, balanced, high, max, ultra. */
   reasoning: ReasoningChoice;
   turnTimeoutSec: number;
   startupTimeoutSec: number;
@@ -133,7 +133,7 @@ const DEFAULT_FREEBUFF: Omit<FreebuffConfig, 'home'> = {
   binArgs: [],
   turnTimeoutSec: 900,
   startupTimeoutSec: 90,
-  reasoning: 'auto',
+  reasoning: 'adaptive',
   sessionMinutes: 60,
   sessionsPerDay: 0,
   autoFixAttempts: 3,

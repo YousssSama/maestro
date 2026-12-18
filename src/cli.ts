@@ -61,7 +61,8 @@ Tâches (sans passer par Claude)
       --provider <nom>        freebuff (défaut) | deepseek | openrouter | ollama | lmstudio | custom
       --worktree              Travailler dans un worktree git jetable
       --turn-timeout <s>      Freebuff : délai max par tour
-      --reasoning <niveau>    Freebuff : auto (défaut, le plus poussé) | instant | balanced | high | max | ultra
+      --alternatives <n>      Comparer 2 à 4 architectures en lecture seule
+      --reasoning <niveau>    Freebuff : adaptive (défaut) | auto (maximum) | instant | balanced | high | max | ultra
       --model <id>            Modèle (Freebuff : fournisseur/modèle ; API : défaut de la config)
       --max-steps <n>         Budget d'étapes (worker API)
       --context <f1,f2>       Fichiers à précharger
@@ -444,7 +445,8 @@ async function main(): Promise<number> {
     const task = manager.start({
       task: brief,
       workspace: path.resolve(flagStr(p, 'workspace') ?? process.cwd()),
-      mode: p.flags.readonly ? 'readonly' : 'code',
+      mode: p.flags.readonly ? 'readonly' : undefined,
+      alternatives: flagInt(p, 'alternatives'),
       verify: flagStr(p, 'verify'),
       model: flagStr(p, 'model'),
       maxSteps: flagInt(p, 'max-steps'),

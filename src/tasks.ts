@@ -15,6 +15,8 @@ import { emptyFreebuffState, runFreebuffRun } from './freebuff/worker.js';
 import { gitDelta, gitSnapshot } from './gitdelta.js';
 import { tryAcquireFreebuff } from './freebuff/lock.js';
 import { recoverAnswer } from './recovery.js';
+import { readClaudeUsage } from './claudeusage.js';
+import { delegationPolicy, strategyBrief } from './strategy.js';
 import { ChangeAudit } from './changeaudit.js';
 import { Journal } from './journal.js';
 import { checkCommand } from './policy.js';
@@ -30,6 +32,7 @@ import { createWorktree, removeWorktree, worktreeDrift, WorktreeError } from './
 export interface DelegateInput {
   batch?: Task['batch'];
   task: string;
+  alternatives?: number;
   workspace: string;
   title?: string;
   mode?: TaskMode;
@@ -44,7 +47,7 @@ export interface DelegateInput {
   worktree?: boolean;
   /** Délai par tour Freebuff (secondes). */
   turnTimeoutSec?: number;
-  /** Niveau de réflexion Freebuff : auto, instant, balanced, high, max, ultra (défaut : config). */
+  /** Niveau de réflexion Freebuff : adaptive, auto, instant, balanced, high, max, ultra (défaut : config). */
   reasoning?: string;
 }
 
@@ -112,7 +115,10 @@ export class TaskManager extends EventEmitter {
     if (api) this.assertProviderReady(api);
     else this.assertFreebuffReady();
     const ws = Workspace.open(input.workspace);
-    const mode: TaskMode = input.mode ?? 'code';
+    if (input.alternatives !== undefined && (!Number.isInteger(input.alternatives) || input.alternatives < 2 || input.alternatives > 4 || input.mode === 'code')) {
+      throw new TaskInputError('alternatives attend de 2 à 4 architectures en lecture seule.');
+    }
+    const mode: TaskMode = input.mode ?? (input.alternatives ? 'readonly' : 'code');
     const contextFiles = (input.contextFiles ?? []).map((p) => {
       if (path.isAbsolute(p)) throw new TaskInputError('Les fichiers de contexte doivent être relatifs au dossier de travail.');
       return ws.resolve(p, 'read').rel;
@@ -144,11 +150,14 @@ export class TaskManager extends EventEmitter {
       ws = Workspace.open(worktree.path);
     }
     const now = new Date().toISOString();
+    const policy = delegationPolicy(readClaudeUsage(this.cfg.home));
     const task: Task = {
       id,
+      alternatives: input.alternatives,
+      quotaLevel: policy.level,
       title: input.title?.trim() || deriveTitle(input.task),
       batch: input.batch,
-      brief: input.task.trim(),
+      brief: strategyBrief(input.task.trim(), input.alternatives, policy.compact),
       workspace: ws.root,
       mode,
       provider: providerName,

@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type MaestroConfig, PROVIDER_CHOICES, providerFor } from './config.js';
+import { readClaudeUsage } from './claudeusage.js';
+import { delegationPolicy } from './strategy.js';
 import { authStatus } from './freebuff/auth.js';
 import { workers } from './freebuff/pool.js';
 import { effortLabel, KNOWN_MODEL_EFFORTS, REASONING_CHOICES } from './freebuff/reasoning.js';
@@ -27,6 +29,7 @@ export function capabilities(cfg: MaestroConfig, manager?: TaskManager) {
     remoteAvailabilityChecked: false,
     automaticProviderFallback: false,
     modes: ['code', 'readonly'],
+    delegation: { ...delegationPolicy(readClaudeUsage(cfg.home)), architectureOptions: [2, 3, 4] },
     features: {
       background: true, continuation: true, resume: 'checkpoint-or-local-review', diff: true, revert: 'journal', revertPreview: true, gitWorktree: true,
       changeAudit: 'sha256-bounded', reviewTestChanges: true, verify: 'optional-code-only', writersPerWorkspace: 1, osSandbox: false,

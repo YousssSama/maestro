@@ -14,7 +14,7 @@
  *   restaure leur valeur d'origine.
  */
 
-export const REASONING_CHOICES = ['auto', 'instant', 'balanced', 'high', 'max', 'ultra'] as const;
+export const REASONING_CHOICES = ['auto', 'adaptive', 'instant', 'balanced', 'high', 'max', 'ultra'] as const;
 export type ReasoningChoice = (typeof REASONING_CHOICES)[number];
 
 export const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
@@ -89,6 +89,7 @@ export function pickEffort(choice: ReasoningChoice, efforts: string[]): EffortPi
     const label = effortLabel(effort, sorted);
     return wanted && label.toLowerCase() !== wanted ? { effort, label, note: `${wanted[0]!.toUpperCase()}${wanted.slice(1)} n'existe pas pour ce modèle : ${label} utilisé` } : { effort, label };
   };
+  if (choice === 'adaptive') choice = 'high'; // Sans contexte de tâche.
   if (choice === 'auto') return done(highest);
   // Correspondance par libellé (Instant, Balanced, High, Max, Ultra), comme dans l'interface de Freebuff.
   const byLabel = sorted.find((e) => effortLabel(e, sorted).toLowerCase() === choice);

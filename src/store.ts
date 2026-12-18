@@ -42,6 +42,9 @@ export interface FreebuffTaskState {
 }
 
 export interface Task {
+  alternatives?: number;
+  quotaLevel?: string;
+  selectedEffort?: string;
   apiPhase?: 'prepared' | 'tool' | 'checkpoint' | 'answered';
   batch?: { id: string; key: string; dependsOn: string[] };
   id: string;

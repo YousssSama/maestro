@@ -11,6 +11,7 @@ const key = z.string().regex(/^[\w-]{1,64}$/);
 export const batchTasks = z.array(z.object({
   id: key, depends_on: z.array(key).max(64).optional(),
   task: z.string().trim().min(1), workspace: z.string().optional(), title: z.string().optional(),
+  alternatives: z.number().int().min(2).max(4).optional(),
   mode: z.enum(['code', 'readonly']).optional(), worktree: z.boolean().optional(),
   provider: z.enum(PROVIDER_CHOICES).optional(), model: z.string().optional(),
   reasoning: z.enum(REASONING_CHOICES).optional(), verify: z.string().optional(),
