@@ -13,6 +13,7 @@ import { FreebuffUnavailable, resolveFreebuff } from './freebuff/resolve.js';
 import { emptyFreebuffState, runFreebuffRun } from './freebuff/worker.js';
 import { gitDelta, gitSnapshot } from './gitdelta.js';
 import { Journal } from './journal.js';
+import { checkCommand } from './policy.js';
 import { buildBrief, systemPrompt, verifyFailedMessage } from './prompts.js';
 import { addUsage, ChatClient, type ChatMessage, emptyUsage } from './provider.js';
 import { clipOutput, detectShell } from './shell.js';
@@ -99,7 +100,12 @@ export class TaskManager extends EventEmitter {
     else this.assertFreebuffReady();
     let ws = Workspace.open(input.workspace);
     const mode: TaskMode = input.mode ?? 'code';
+    const contextFiles = (input.contextFiles ?? []).map((p) => {
+      if (path.isAbsolute(p)) throw new TaskInputError('Les fichiers de contexte doivent être relatifs au dossier de travail.');
+      return ws.resolve(p, 'read').rel;
+    });
     const id = newTaskId();
+    const verify = this.checkVerification(mode, input.verify);
     const requestedModel = input.model?.trim();
     if (isFreebuff && requestedModel && !isModelId(requestedModel)) {
       throw new TaskInputError(`Modèle Freebuff invalide : "${requestedModel}" (attendu : fournisseur/modèle, ex. deepseek/deepseek-v4-flash — voir \`maestro freebuff models\`).`);
@@ -126,10 +132,10 @@ export class TaskManager extends EventEmitter {
       mode,
       provider: providerName,
       model: isFreebuff ? requestedModel || this.cfg.freebuff.model || 'freebuff' : requestedModel || api!.model,
-      verify: mode === 'code' ? input.verify?.trim() || undefined : undefined,
+      verify,
       autoFixAttempts: Math.max(0, Math.min(5, input.autoFixAttempts ?? (isFreebuff ? this.cfg.freebuff.autoFixAttempts : this.cfg.limits.autoFixAttempts))),
       maxSteps: isFreebuff ? 0 : Math.max(3, Math.min(300, input.maxSteps ?? this.cfg.limits.maxSteps)),
-      contextFiles: input.contextFiles ?? [],
+      contextFiles,
       status: 'queued',
       createdAt: now,
       updatedAt: now,
@@ -147,7 +153,7 @@ export class TaskManager extends EventEmitter {
       task.freebuff = {
         ...emptyFreebuffState(),
         pendingKind: 'brief',
-        pendingPrompt: freebuffBrief({ task: task.brief, mode, verify: task.verify, contextFiles: input.contextFiles ?? [], workspace: ws.root }),
+        pendingPrompt: freebuffBrief({ task: task.brief, mode, verify: task.verify, contextFiles, workspace: ws.root }),
       };
       this.store.save(task);
       this.event(task.id, { type: 'created', title: task.title, mode, model: `freebuff · ${task.model}` });
@@ -179,7 +185,7 @@ export class TaskManager extends EventEmitter {
     if (task.worktree && !fs.existsSync(task.workspace)) throw new TaskInputError(`Le worktree de la tâche ${task.id} a été supprimé : relance une nouvelle tâche.`);
     if (task.provider === 'freebuff') this.assertFreebuffReady();
     else this.assertProviderReady(providerFor(this.cfg, task.provider));
-    if (opts.verify !== undefined) task.verify = opts.verify?.trim() || undefined;
+    task.verify = this.checkVerification(task.mode, opts.verify === undefined ? task.verify : opts.verify);
     this.assertNoDrift(task);
     if (opts.maxSteps) task.maxSteps = Math.max(3, Math.min(300, opts.maxSteps));
     if (reasoning && task.provider === 'freebuff') task.reasoning = reasoning;
@@ -347,6 +353,15 @@ export class TaskManager extends EventEmitter {
     if (!auth.ok) throw new TaskInputError(auth.reason!);
   }
 
+  private checkVerification(mode: TaskMode, command?: string | null): string | undefined {
+    const verify = command?.trim();
+    if (!verify) return undefined;
+    if (mode === 'readonly') throw new TaskInputError('Vérification shell indisponible en lecture seule.');
+    const reason = checkCommand(verify, this.cfg.blockedCommands);
+    if (reason) throw new TaskInputError(`Vérification refusée : ${reason}.`);
+    return verify;
+  }
+
   private assertNoDrift(task: Task): void {
     const journal = new Journal(this.store.dir(task.id), Workspace.open(task.workspace));
     const drift = journal.drifted();
@@ -485,6 +500,7 @@ export class TaskManager extends EventEmitter {
       // Freebuff peut écrire même en lecture seule : on verrouille toujours son dossier.
       if (task.mode === 'code' || job.kind === 'freebuff') releaseWs = await this.acquireWorkspace(task.workspace, id, abort.signal);
       task = this.store.get(id)!;
+      task.verify = this.checkVerification(task.mode, task.verify);
       if (task.runs > 1) this.assertNoDrift(task);
       task.status = 'running';
       task.startedAt = task.startedAt ?? new Date().toISOString();

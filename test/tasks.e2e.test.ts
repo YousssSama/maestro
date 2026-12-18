@@ -23,6 +23,22 @@ async function env(brain: Brain, limits = {}) {
 }
 
 describe('TaskManager — bout en bout avec un faux fournisseur', () => {
+  it('filtre verify avant le lancement et la reprise, y compris en lecture seule', async () => {
+    const { ws, manager } = await env(() => ({ tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'OK' } }] }));
+    const request = { task: 'analyse', workspace: ws };
+    expect(() => manager.start({ ...request, contextFiles: ['.env'] })).toThrow(/sensible/);
+    expect(() => manager.start({ ...request, contextFiles: ['../secret'] })).toThrow(/hors du dossier/);
+    expect(() => manager.start({ ...request, verify: 'git push' })).toThrow(/Vérification refusée/);
+    manager.cfg.blockedCommands.push('denied-script');
+    expect(() => manager.start({ ...request, verify: 'denied-script' })).toThrow(/motif interdit/);
+    const ro = manager.start({ ...request, mode: 'readonly' });
+    await manager.wait(ro.id, 10_000);
+    expect(() => manager.continue(ro.id, 'suite', { verify: 'npm test' })).toThrow(/lecture seule/);
+    const rw = manager.start(request);
+    await manager.wait(rw.id, 10_000);
+    expect(() => manager.continue(rw.id, 'suite', { verify: 'git push' })).toThrow(/Vérification refusée/);
+  });
+
   it('suspend la reprise si le fichier a changé et refuse le revert sur un dossier verrouillé', async () => {
     const { ws, manager } = await env((req) => turn(req) === 0
       ? { tool_calls: [{ name: 'write_file', args: { path: 'a.txt', content: 'worker' } }] }
