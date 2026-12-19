@@ -5,25 +5,50 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>maestro — tableau de bord</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23d4572a'/%3E%3Cpath d='M9 22V10l7 7 7-7v12' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script>
+  // Applique le thème avant le premier rendu (évite un flash clair). Sans choix enregistré : sombre.
+  // data-theme="light" | "dark" sur <html> ; attribut absent = auto (suit le système).
+  (() => {
+    const d = document.documentElement;
+    let t = 'dark';
+    try { const s = localStorage.getItem('maestro.theme'); if (s === 'light' || s === 'auto') t = s; } catch { /* stockage indisponible */ }
+    if (t !== 'auto') d.setAttribute('data-theme', t);
+  })();
+</script>
 <style>
-  :root {
+  /* Thème clair par défaut, thème sombre pour data-theme="dark" ou pour data-theme absent si le système est sombre. */
+  :root, :root[data-theme="light"] {
+    color-scheme: light;
     --bg: #f6f5f2; --panel: #ffffff; --panel-2: #fbfaf8; --line: #e6e3dc; --line-2: #efece6;
     --text: #1d1b18; --muted: #6f6a61; --faint: #9a948a;
     --accent: #d4572a; --accent-soft: #fbe9e1;
     --ok: #1f7a4d; --ok-soft: #e3f3ea; --err: #b3261e; --err-soft: #fbe5e3;
     --warn: #9a6200; --warn-soft: #fbf0d9; --run: #2457c5; --run-soft: #e4ecfb; --idle: #6f6a61; --idle-soft: #eeece7;
     --add: #e6f4ea; --add-text: #1a5e36; --del: #fdecea; --del-text: #8e1f17; --hunk: #eef1f8;
+    --fb: #7c3aed;
     --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, "SF Mono", Menlo, monospace;
     --radius: 10px;
   }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #141312; --panel: #1c1b19; --panel-2: #201f1c; --line: #2f2d29; --line-2: #282622;
+    --text: #ece9e3; --muted: #a39d93; --faint: #77716a;
+    --accent: #ef7a4c; --accent-soft: #3a2219;
+    --ok: #5cc28c; --ok-soft: #17301f; --err: #f2766b; --err-soft: #3a1a17;
+    --warn: #e5b04a; --warn-soft: #352a12; --run: #7aa2f7; --run-soft: #1a2540; --idle: #a39d93; --idle-soft: #2a2825;
+    --add: #15301f; --add-text: #8fd9ac; --del: #3a1a17; --del-text: #f5a29a; --hunk: #1f2433;
+    --fb: #a78bfa;
+  }
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme]) {
+      color-scheme: dark;
       --bg: #141312; --panel: #1c1b19; --panel-2: #201f1c; --line: #2f2d29; --line-2: #282622;
       --text: #ece9e3; --muted: #a39d93; --faint: #77716a;
       --accent: #ef7a4c; --accent-soft: #3a2219;
       --ok: #5cc28c; --ok-soft: #17301f; --err: #f2766b; --err-soft: #3a1a17;
       --warn: #e5b04a; --warn-soft: #352a12; --run: #7aa2f7; --run-soft: #1a2540; --idle: #a39d93; --idle-soft: #2a2825;
       --add: #15301f; --add-text: #8fd9ac; --del: #3a1a17; --del-text: #f5a29a; --hunk: #1f2433;
+      --fb: #a78bfa;
     }
   }
   * { box-sizing: border-box; }
@@ -64,6 +89,7 @@
   .chip[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--panel); }
   input[type=search] { width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font: inherit; }
   input[type=search]:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+  input[type=search]::placeholder { color: var(--faint); opacity: 1; }
   .list { overflow: auto; padding: 6px; }
   .item { display: block; width: 100%; text-align: left; border: 1px solid transparent; background: transparent; border-radius: var(--radius); padding: 10px 11px; cursor: pointer; margin-bottom: 2px; }
   .item:hover { background: var(--panel-2); border-color: var(--line-2); }
@@ -108,13 +134,13 @@
   #cancel:hover, .btn.danger:hover { border-color: var(--err); color: var(--err); }
   .btn:disabled { opacity: 0.5; cursor: default; }
   .btn.danger { color: var(--err); }
-  .btn.danger-solid, .btn.primary.danger-solid { background: var(--err); border-color: var(--err); color: #fff; }
+  .btn.danger-solid, .btn.primary.danger-solid { background: var(--err); border-color: var(--err); color: var(--bg); }
   .linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
   .linkish:hover { text-decoration-style: solid; }
   .say a, .prose a { color: var(--accent); overflow-wrap: anywhere; }
   .openbtn { margin-left: 8px; padding: 2px 8px; font-size: 12px; }
   #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 13px; z-index: 50; max-width: min(90vw, 640px); }
-  #toast.err { background: var(--err); color: #fff; }
+  #toast.err { background: var(--err); color: var(--bg); }
   .reason { margin-top: 12px; padding: 9px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-size: 13px; }
   .reason.err { background: var(--err-soft); color: var(--err); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 16px 0 4px; }
@@ -206,13 +232,16 @@
   .diff .hunk { background: var(--hunk); color: var(--muted); }
   .muted { color: var(--muted); }
   .screen { font-family: var(--mono); font-size: 11.5px; line-height: 1.25; background: #0d1117; color: #d6deeb; border-radius: 10px; padding: 12px 14px; overflow: auto; white-space: pre; margin: 0; }
-  .warnbox { border: 1px solid #e0a100; background: rgba(224,161,0,.10); border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; }
+  .warnbox { border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); background: color-mix(in srgb, var(--warn) 12%, transparent); border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; }
   .warnbox b { display: block; margin-bottom: 4px; }
   .warnbox li { margin: 2px 0; font-size: 12.5px; word-break: break-all; }
-  .lvl-ok { color: #16a34a; } .lvl-mid { color: #d97706; } .lvl-high { color: #dc2626; }
+  .lvl-ok { color: var(--ok); } .lvl-mid { color: var(--warn); } .lvl-high { color: var(--err); }
   .newsbtn { cursor: pointer; font: inherit; font-size: 12px; }
   .newsbtn:hover { border-color: var(--accent); color: var(--text); }
-  .newsbtn .n { background: var(--accent); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 11px; font-weight: 600; }
+  .newsbtn .n { background: var(--accent); color: var(--panel); border-radius: 999px; padding: 0 6px; font-size: 11px; font-weight: 600; }
+  .themebtn { cursor: pointer; font: inherit; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 28px; padding: 0; flex: none; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--muted); font-size: 15px; line-height: 1; }
+  .themebtn:hover { background: var(--panel-2); border-color: var(--line); color: var(--text); }
+  .themebtn:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 1px; }
   .news { max-width: 780px; padding: 26px 30px; }
   .news h2 { margin: 0 0 4px; font-size: 18px; }
   .news > p { margin: 0 0 16px; color: var(--muted); }
@@ -221,8 +250,8 @@
   .news li { display: flex; gap: 12px; align-items: baseline; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
   .news li.new { border-left: 3px solid var(--accent); padding-left: 12px; }
   .news .kind { flex: none; min-width: 70px; text-align: center; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; }
-  .k-nouveau { color: #16a34a; } .k-ameliore { color: #2563eb; } .k-corrige { color: #d97706; } .k-retire { color: var(--muted); }
-  .fbtag { font-size: 10.5px; font-weight: 650; letter-spacing: .02em; color: #7c3aed; }
+  .k-nouveau { color: var(--ok); } .k-ameliore { color: var(--run); } .k-corrige { color: var(--warn); } .k-retire { color: var(--muted); }
+  .fbtag { font-size: 10.5px; font-weight: 650; letter-spacing: .02em; color: var(--fb); }
   @media (max-width: 860px) { main { grid-template-columns: 1fr; } aside { max-height: 40vh; } }
   .actions { display:flex; flex-wrap:wrap; gap:7px; align-items:center; }
   #connection { font-size:12px; color:var(--muted); white-space:nowrap; display:inline-flex; align-items:center; gap:6px; }
@@ -299,6 +328,7 @@
       <span id="pool" class="actions" style="gap:6px"><span class="none">…</span></span>
     </div>
     <span id="connection" role="status">Synchronisation…</span>
+    <button class="themebtn" id="themebtn" type="button" title="Thème : sombre" aria-label="Changer de thème">☾</button>
     <button class="pill newsbtn" id="newsbtn" type="button" title="Nouveautés de maestro">Nouveautés <span class="n" id="newsN" hidden></span></button>
   </header>
   <main>
@@ -485,6 +515,27 @@
     $('#newsN').hidden = true;
   }
   $('#newsbtn').addEventListener('click', openNews);
+
+  // Thème : Sombre → Clair → Auto (suit le système). Le choix est gardé dans localStorage.
+  const THEME_KEY = 'maestro.theme';
+  const THEME_NEXT = { dark: 'light', light: 'auto', auto: 'dark' };
+  const THEME_ICON = { dark: '☾', light: '☀', auto: '◐' };
+  const THEME_LABEL = { dark: 'sombre', light: 'clair', auto: 'auto' };
+  const themeBtn = $('#themebtn');
+  const currentTheme = () => { const a = document.documentElement.dataset.theme; return a === 'light' || a === 'dark' ? a : 'auto'; };
+  function paintTheme() {
+    const t = currentTheme();
+    themeBtn.textContent = THEME_ICON[t];
+    themeBtn.title = 'Thème : ' + THEME_LABEL[t];
+  }
+  themeBtn.addEventListener('click', () => {
+    const next = THEME_NEXT[currentTheme()];
+    if (next === 'auto') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* stockage indisponible */ }
+    paintTheme();
+  });
+  paintTheme();
 
   function matches(t) {
     if (state.filter === 'active' && !ACTIVE.has(t.status)) return false;

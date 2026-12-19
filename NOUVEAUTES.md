@@ -13,6 +13,8 @@ Ce qui change pour toi, en clair. Le tableau de bord l'affiche dans l'onglet « 
 
 ## 2026-12-19
 
+- Nouveau : le tableau de bord s'ouvre en mode sombre. Un bouton dans l'en-tête passe en clair ou en auto (suit le système), et le choix est gardé.
+
 - Amélioré : l'en-tête du tableau de bord tient sur une ligne : l'orchestrateur (Claude, avec son modèle et ses limites) suivi des seuls workers connectés. Un profil Freebuff non connecté ou un serveur local éteint n'apparaît plus.
 - Nouveau : un worker local comme Ollama apparaît dans l'en-tête dès que son serveur répond. Un point rouge signale que le modèle configuré n'est pas installé.
 - Amélioré : le fil d'activité ne garde que l'essentiel, une ligne par action avec son résultat replié dessous. Clique sur une ligne pour voir la sortie complète. Le détail technique reste dans « Relecture ».
