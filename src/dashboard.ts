@@ -19,6 +19,7 @@ import { ACTIVE_STATUSES, type TaskStore } from './store.js';
 import { TaskInputError, type TaskManager } from './tasks.js';
 import { redactField, redactSecrets } from './redact.js';
 import { VERSION } from './version.js';
+import { apiWorkerStatus } from './workerstatus.js';
 
 const PAGE_URL = new URL('../assets/dashboard.html', import.meta.url);
 
@@ -125,6 +126,8 @@ export function startDashboard(o: DashboardOptions): Promise<string | null> {
             perDay: st.perDay,
             busyWith: holder && processAlive(holder.pid) ? holder.taskId : null,
           },
+          // Workers API joignables : sonde locale pour un serveur sur la machine, présence de clé sinon.
+          apiWorkers: await apiWorkerStatus(o.cfg),
           provider: o.cfg.provider.name,
           model: o.cfg.provider.model,
           baseUrl: o.cfg.provider.baseUrl,

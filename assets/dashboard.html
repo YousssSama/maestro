@@ -32,21 +32,32 @@
   button { font: inherit; color: inherit; }
   .app { display: grid; grid-template-rows: auto 1fr; height: 100%; }
 
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 22px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: none; margin-right: 8px; }
-  .logo { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; flex: none; }
-  .brand h1 { margin: 0; font-size: 17px; letter-spacing: -0.01em; }
-  .brand p { margin: 0; color: var(--muted); font-size: 12px; white-space: nowrap; }
-  .stats { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
-  .stat { padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); min-width: 92px; }
-  .stat b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-  .stat span { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+  /* En-tête : une seule ligne qui se lit comme la devise de maestro, « l'orchestrateur dirige → les workers exécutent ». */
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--bg); min-height: 52px; }
+  .brand { display: flex; align-items: center; gap: 8px; flex: none; }
+  .logo { width: 24px; height: 24px; border-radius: 6px; background: var(--accent); display: grid; place-items: center; flex: none; }
+  .brand h1 { margin: 0; font-size: 15px; letter-spacing: -0.01em; font-weight: 650; }
+  .chain { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; min-width: 0; flex: 1; padding-left: 14px; border-left: 1px solid var(--line); }
+  .role { color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+  .node { display: inline-flex; align-items: center; gap: 7px; padding: 3px 10px 3px 8px; border-radius: 7px; background: var(--panel); border: 1px solid var(--line); font-size: 13px; white-space: nowrap; color: var(--text); }
+  .node small { color: var(--muted); font-size: 12px; }
+  .node .def { color: var(--accent); font-size: 10.5px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; }
+  button.node { cursor: pointer; font: inherit; font-size: 13px; }
+  button.node:hover { border-color: var(--run); }
+  .node.orch { background: transparent; border-color: transparent; padding-left: 0; }
+  .node.orch b { font-weight: 600; }
+  .arrow { color: var(--faint); font-size: 15px; }
+  .quota { color: var(--muted); font-size: 12px; }
+  .quota b { font-weight: 600; }
+  .none { color: var(--muted); font-size: 12.5px; }
+  .tally { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 10px 16px; border-top: 1px solid var(--line-2); color: var(--muted); font-size: 12px; }
+  .tally b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
   .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font-size: 12px; white-space: nowrap; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
   .dot.ok { background: var(--ok); } .dot.err { background: var(--err); }
 
   main { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; min-height: 0; }
-  aside { border-right: 1px solid var(--line); display: grid; grid-template-rows: auto 1fr; min-height: 0; background: var(--panel); }
+  aside { border-right: 1px solid var(--line); display: grid; grid-template-rows: auto 1fr auto; min-height: 0; background: var(--bg); }
   .filters { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-bottom: 1px solid var(--line-2); }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
   .chip { border: 1px solid var(--line); background: transparent; padding: 3px 10px; border-radius: 999px; cursor: pointer; color: var(--muted); font-size: 12.5px; }
@@ -92,8 +103,9 @@
   .head { display: flex; align-items: flex-start; gap: 14px; }
   .head h2 { margin: 0; font-size: 20px; letter-spacing: -0.015em; line-height: 1.3; flex: 1; }
   .sub { color: var(--muted); font-size: 12.5px; margin-top: 4px; font-family: var(--mono); word-break: break-all; }
-  .btn { border: 1px solid var(--line); background: var(--panel); padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; }
-  .btn:hover { border-color: var(--err); color: var(--err); }
+  .btn { border: 1px solid var(--line); background: transparent; padding: 5px 11px; border-radius: 7px; cursor: pointer; font-size: 12.5px; color: var(--muted); }
+  .btn:hover { border-color: var(--faint); color: var(--text); }
+  #cancel:hover, .btn.danger:hover { border-color: var(--err); color: var(--err); }
   .btn:disabled { opacity: 0.5; cursor: default; }
   .btn.danger { color: var(--err); }
   .btn.danger-solid, .btn.primary.danger-solid { background: var(--err); border-color: var(--err); color: #fff; }
@@ -144,6 +156,35 @@
   .ev.k-step .body { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 2px; }
   .say { white-space: pre-wrap; word-break: break-word; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px; }
 
+  /* Fil d'activité : une ligne par action, le résultat replié dessous, comme une conversation d'agent. */
+  .feed { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
+  .fl { display: grid; grid-template-columns: 14px 1fr; gap: 8px; padding: 5px 0; }
+  .fl > .d { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); margin: 7px 0 0 3px; }
+  .fl.ok > .d { background: var(--ok); } .fl.err > .d { background: var(--err); } .fl.run > .d { background: var(--run); animation: pulse 1.2s ease-in-out infinite; }
+  .fl.text > .d { background: var(--text); }
+  .fl .what { font-weight: 600; }
+  .fl .arg { font-family: var(--mono); font-size: 12.5px; color: var(--muted); word-break: break-all; margin-left: 6px; }
+  .fl .out { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; }
+  .fl .out::before { content: "⎿  "; color: var(--faint); font-family: var(--mono); }
+  .fl.err .out { color: var(--err); }
+  .fl details > summary { list-style: none; cursor: pointer; }
+  .fl details > summary::-webkit-details-marker { display: none; }
+  .fl details[open] > summary .out { color: var(--text); }
+  .fl pre { margin: 6px 0 2px; max-height: 320px; font-size: 12px; }
+  .fl .prose { white-space: pre-wrap; word-break: break-word; line-height: 1.55; }
+  .fl.note { color: var(--muted); font-size: 12.5px; }
+  .fl.note > .d { background: transparent; border: 1px solid var(--faint); width: 5px; height: 5px; margin-top: 7px; }
+  .fl .who { color: var(--accent); font-size: 11.5px; font-weight: 600; margin-right: 6px; }
+  .feed .sep { margin: 10px 0 4px 22px; color: var(--faint); font-size: 11.5px; }
+
+  /* Faits de la tâche : une ligne au lieu de cartes. */
+  .facts { display: flex; flex-wrap: wrap; gap: 4px 0; margin: 10px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .facts span + span::before { content: "·"; margin: 0 9px; color: var(--faint); }
+  .facts b { color: var(--text); font-weight: 600; }
+  .facts .plus, .facts .minus { font-weight: 600; }
+  .bar { height: 2px; background: var(--line-2); margin-top: 10px; border-radius: 2px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); transition: width 0.4s; }
+
   pre { font-family: var(--mono); font-size: 12.5px; line-height: 1.55; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow: auto; white-space: pre-wrap; word-break: break-word; max-height: 520px; }
   .block { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 12px; }
   .block h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
@@ -182,16 +223,15 @@
   .news .kind { flex: none; min-width: 70px; text-align: center; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; }
   .k-nouveau { color: #16a34a; } .k-ameliore { color: #2563eb; } .k-corrige { color: #d97706; } .k-retire { color: var(--muted); }
   .fbtag { font-size: 10.5px; font-weight: 650; letter-spacing: .02em; color: #7c3aed; }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; } aside { max-height: 40vh; } .stats { display: none; } }
-  .workers,.actions { display:flex; flex-wrap:wrap; gap:7px; align-items:center; }
-  .workers { width:100%; padding-top:10px; border-top:1px solid var(--line-2); }
-  .workers .pill { font-size:12px; }
-  .workers button { cursor:pointer; color:var(--run); }
-  #connection { margin-left:auto; font-size:12px; color:var(--muted); }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } aside { max-height: 40vh; } }
+  .actions { display:flex; flex-wrap:wrap; gap:7px; align-items:center; }
+  #connection { font-size:12px; color:var(--muted); white-space:nowrap; display:inline-flex; align-items:center; gap:6px; }
+  #connection::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--ok); }
+  #connection[data-offline=true]::before { background:var(--err); }
   #connection[data-offline=true], #actionError { color:var(--err); }
   .actions { margin:12px 0; }
-  .actions .btn:hover { border-color:var(--accent); color:var(--accent); }
-  .btn.primary { background:var(--text); color:var(--panel); }
+  .btn.primary { background:var(--text); border-color:var(--text); color:var(--bg); }
+  .btn.primary:hover { color:var(--bg); opacity:.88; }
   .tabs { overflow-x:auto; }
   .tab { white-space:nowrap; }
   .sub, .reason, #actionText, .block { overflow-wrap:anywhere; }
@@ -202,33 +242,18 @@
   #actionText, #actionError { white-space:pre-wrap; }
   #actionText { max-height:40vh; overflow:auto; }
   dialog .actions { justify-content:flex-end; margin-bottom:0; }
-  @media(min-width:1200px) {
-    header { display:grid; grid-template-columns:auto auto auto auto 1fr; }
-    .workers { grid-row:2; grid-column:1/4; border:0; padding:0; }
-    .stats { grid-row:2; grid-column:4/6; }
-    .stat { min-width:82px; padding:5px 9px; }
-    .newsbtn { justify-self:end; }
-    #connection { margin-left:6px; }
-  }
   .reason + .warnbox { margin-top:8px; }
   @media(max-width:860px) {
-    header { padding:9px 12px; gap:7px; }
+    header { padding:9px 12px; gap:8px; flex-wrap:wrap; }
+    .chain { order:3; flex-basis:100%; border-left:0; padding-left:0; }
+    .role { display:none; }
     main { grid-template-rows:minmax(160px,30vh) minmax(0,1fr); grid-template-columns:minmax(0,1fr); }
     .filters { padding:8px; gap:6px; }
-    .brand p, #provider { display:none; }
-    .brand { margin-right:auto; }
-    .newsbtn { order:-1; }
-    .brand { order:-2; }
-    .workers { gap:4px; }
-    #connection { font-size:11px; }
-    .workers strong { display:none; }
-    #fbpill { max-width:100%; }
+    .tally { display:none; }
     .tab { padding:8px; }
     .head { flex-wrap:wrap; }
     .head h2 { overflow-wrap:anywhere; }
     .pill { max-width:100%; white-space:normal; }
-    .grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
-    .workers { padding-top:5px; }
     .wrap { padding:14px; }
   }
   #replay { padding:16px; }
@@ -255,7 +280,7 @@
   #rp-list button[aria-current=true] { background:var(--accent-soft); color:var(--accent); }
   #replay .ev { display:block; }
   #replay .ico { display:none; }
-  .wrap:has(#replay) > :is(.grid,.actions,.reason,.warnbox,.pilot), .wrap:has(#replay) .head #cancel { display:none; }
+  .wrap:has(#replay) > :is(.facts,.bar,.actions,.reason,.warnbox,.pilot), .wrap:has(#replay) .head #cancel { display:none; }
   @media(max-width:1050px) { .rp-columns { grid-template-columns:minmax(0,1fr); } #replay { padding:12px; } }
 </style>
 </head>
@@ -264,21 +289,17 @@
   <header>
     <div class="brand">
       <div class="logo"><svg width="18" height="18" viewBox="0 0 32 32"><path d="M7 24V9l9 9 9-9v15" stroke="white" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-      <div><h1>maestro</h1><p>Opus orchestre · le worker exécute</p></div>
+      <h1>maestro</h1>
     </div>
-    <span class="pill" id="provider"><span class="dot" id="keydot"></span><span id="providerText">…</span></span>
-    <span class="pill" id="fbpill" title=""><span class="dot" id="fbdot"></span><span id="fbText">Freebuff…</span></span>
-    <span class="pill" id="claudepill" title=""><span id="claudeText">Claude…</span></span>
+    <div class="chain" aria-label="Qui travaille">
+      <span class="role">Orchestrateur</span>
+      <span class="node orch" id="claudepill" title=""><b id="orchName">Claude</b><span class="quota" id="claudeText"></span></span>
+      <span class="arrow" aria-hidden="true">→</span>
+      <span class="role">Workers</span>
+      <span id="pool" class="actions" style="gap:6px"><span class="none">…</span></span>
+    </div>
+    <span id="connection" role="status">Synchronisation…</span>
     <button class="pill newsbtn" id="newsbtn" type="button" title="Nouveautés de maestro">Nouveautés <span class="n" id="newsN" hidden></span></button>
-    <div class="stats">
-      <div class="stat"><b id="stActive">–</b><span>Actives</span></div>
-      <div class="stat"><b id="stTotal">–</b><span>Tâches</span></div>
-      <div class="stat"><b id="stRate">–</b><span>Réussite</span></div>
-      <div class="stat"><b id="stSession">–</b><span>Sessions du jour</span></div>
-      <div class="stat"><b id="stTokens">–</b><span>Tokens API</span></div>
-      <div class="stat"><b id="stCost">–</b><span>Coût API</span></div>
-    </div>
-    <div class="workers"><strong>Freebuff</strong><span class="workers-list actions" id="pool" style="margin:0"></span><span id="connection" role="status">Synchronisation…</span></div>
   </header>
   <main>
     <aside>
@@ -292,6 +313,14 @@
         <input type="search" id="q" placeholder="Rechercher titre, dossier, id…" autocomplete="off">
       </div>
       <div class="list" id="list"></div>
+      <div class="tally">
+        <span><b id="stActive">–</b> active(s)</span>
+        <span><b id="stTotal">–</b> tâches</span>
+        <span><b id="stRate">–</b> réussite</span>
+        <span title=""><b id="stSession">–</b> session(s) Freebuff</span>
+        <span><b id="stTokens">–</b> tokens API</span>
+        <span><b id="stCost">–</b> coût API</span>
+      </div>
     </aside>
     <section class="detail" id="detail">
       <div class="placeholder"><div><h2>Aucune tâche sélectionnée</h2><p>Les tâches déléguées par Claude via l'outil <code>delegate</code> apparaissent ici en direct.</p></div></div>
@@ -365,22 +394,27 @@
     try {
       const i = await getJSON('/api/info');
       state.info = i;
-      $('#providerText').textContent = `API ${i.provider} · ${i.model} · v${i.version}`;
-      $('#keydot').className = 'dot ' + (i.keyConfigured ? 'ok' : 'err');
-      $('#provider').title = i.keyConfigured ? 'Clé API configurée' : 'Aucune clé API détectée par ce processus';
+      // Seuls les workers réellement utilisables apparaissent : profils Freebuff connectés,
+      // serveurs API locaux qui répondent, fournisseurs distants dont la clé est présente.
       const fb = i.freebuff;
-      const profiles = fb.workers || [];
-      const fbOk = fb.version && profiles.some((w) => w.auth);
-      $('#pool').innerHTML = profiles.map((w) => {
-        const label = '#' + w.id + ' · ' + (w.busy ? 'En cours' : !w.auth ? 'À connecter' : w.paused ? 'En pause' : w.limited ? 'Plafond atteint' : 'Libre');
+      const def = (name) => i.defaultProvider === name ? '<span class="def">défaut</span>' : '';
+      const nodes = (fb.version ? (fb.workers || []).filter((w) => w.auth) : []).map((w) => {
+        const st = w.busy ? 'travaille' : w.paused ? 'en pause' : w.limited ? 'plafond atteint' : 'libre';
         const time = w.remainingSeconds ? ' · ' + Math.ceil(w.remainingSeconds / 60) + ' min' : '';
-        const hint = w.busy ? w.taskId : !w.auth ? 'maestro freebuff login ' + w.id : w.paused ? 'Après intervention, maestro freebuff unblock ' + w.id : '';
-        return w.busy ? '<button class="pill" data-task="' + esc(w.taskId) + '" title="' + esc(hint) + '">' + esc(label + time) + '</button>'
-          : '<span class="pill" title="' + esc(hint) + '"><span class="dot ' + (w.available ? 'ok' : '') + '"></span>' + esc(label + time) + '</span>';
-      }).join('');
-      $('#fbText').textContent = fb.version ? `Freebuff ${fb.version}${i.defaultProvider === 'freebuff' ? ' · par défaut' : ''}${' · ' + profiles.filter((w) => w.available).length + '/' + profiles.length + ' libres'}` : 'Freebuff indisponible';
-      $('#fbdot').className = 'dot ' + (fbOk ? 'ok' : 'err');
-      $('#fbpill').title = [fb.error, profiles.filter((w) => w.auth).length + ' profil(s) avec connexion locale', fb.session].filter(Boolean).join('\n');
+        const dot = '<span class="dot ' + (w.busy ? '' : w.available ? 'ok' : 'err') + '"' + (w.busy ? ' style="background:var(--run)"' : '') + '></span>';
+        const title = ['Freebuff ' + fb.version + ' · profil #' + w.id, w.sessionModel && 'modèle de session : ' + w.sessionModel,
+          w.paused && 'après intervention : maestro freebuff unblock ' + w.id, fb.session].filter(Boolean).join('\n');
+        const inner = dot + 'Freebuff #' + esc(w.id) + ' <small>' + esc(st + time) + '</small>' + def('freebuff');
+        return w.busy && w.taskId ? '<button class="node" data-task="' + esc(w.taskId) + '" title="' + esc(title + '\nOuvrir la tâche') + '">' + inner + '</button>'
+          : '<span class="node" title="' + esc(title) + '">' + inner + '</span>';
+      });
+      const NAMES = { ollama: 'Ollama', lmstudio: 'LM Studio', deepseek: 'DeepSeek', openrouter: 'OpenRouter', custom: 'API perso' };
+      for (const a of (i.apiWorkers || []).filter((x) => x.connected)) {
+        const warn = a.modelListed === false;
+        nodes.push('<span class="node" title="' + esc((a.local ? 'Serveur local · ' : 'Fournisseur distant · ') + a.detail + (a.configured ? '\nworker API de la config (provider)' : '')) + '">' +
+          '<span class="dot ' + (warn ? 'err' : 'ok') + '"></span>' + esc(NAMES[a.name] || a.name) + ' <small>' + esc(a.model) + '</small>' + def(a.name) + '</span>');
+      }
+      $('#pool').innerHTML = nodes.join('') || '<span class="none" title="maestro freebuff login, ou lance ton serveur local (ollama serve)">aucun worker connecté</span>';
       $('#stSession').textContent = fb.usedToday + (fb.perDay > 0 ? '/' + fb.perDay : '');
       $('#stSession').parentElement.title = fb.session;
     } catch { connection(false); }
@@ -393,10 +427,12 @@
     try {
       const u = await getJSON('/api/claude-usage');
       const el = $('#claudeText'), pill = $('#claudepill');
-      if (!u) { el.textContent = 'Claude : pas de relevé'; pill.title = "Branche la barre d'état de Claude Code (README, « Limites de Claude ») pour voir tes limites 5 h et semaine."; return; }
-      if (!u.limitsAvailable) { el.textContent = 'Claude : limites non fournies'; pill.title = 'Claude Code ne fournit pas de limites (clé API ou fournisseur tiers).'; return; }
+      // Nom du modèle relevé par la barre d'état (ex. « Opus 5.5 ») : l'orchestrateur réellement utilisé.
+      $('#orchName').textContent = u?.model ? 'Claude ' + u.model.replace(/^Claude\s+/i, '') : 'Claude';
+      if (!u) { el.textContent = ''; pill.title = "Modèle et limites inconnus : branche la barre d'état de Claude Code (README, « Limites de Claude »)."; return; }
+      if (!u.limitsAvailable) { el.textContent = ''; pill.title = 'Claude Code ne fournit pas de limites (clé API ou fournisseur tiers).'; return; }
       const w = (label, x) => (x ? label + ' <b class="' + lvl(x.usedPercent) + '">' + Math.round(Number(x.usedPercent)) + ' %</b>' : '');
-      el.innerHTML = 'Claude · ' + [w('5 h', u.fiveHour), w('sem.', u.sevenDay)].filter(Boolean).join(' · ') + (u.stale ? ' <span class="muted">(ancien)</span>' : '');
+      el.innerHTML = [w('5 h', u.fiveHour), w('sem.', u.sevenDay)].filter(Boolean).join(' · ') + (u.stale ? ' <span class="muted">(ancien)</span>' : '');
       pill.title = [u.fiveHour ? 'Session 5 h : ' + u.fiveHour.usedPercent + ' % · remise à zéro ' + whenReset(u.fiveHour.resetsAt) : '', u.sevenDay ? 'Semaine : ' + u.sevenDay.usedPercent + ' % · remise à zéro ' + whenReset(u.sevenDay.resetsAt) : '', 'Relevé : ' + new Date(u.updatedAt).toLocaleString('fr-FR')].filter(Boolean).join('\n');
     } catch { /* hors ligne */ }
   }
@@ -545,6 +581,82 @@
     }
   }
 
+  // Fil d'activité épuré : une ligne par action, son résultat replié dessous (cliquer pour déplier).
+  // Les étapes, états de dossier, envois techniques et statuts intermédiaires restent dans « Relecture ».
+  const VERB = { write_file: 'Écrire', edit_file: 'Modifier', read_file: 'Lire', delete_file: 'Supprimer', run_command: 'Commande',
+    search: 'Chercher', find_files: 'Trouver', list_dir: 'Lister' };
+  const FINAL = new Set(['done', 'failed', 'blocked', 'cancelled', 'interrupted', 'paused']);
+  function feed(events) {
+    const out = [];
+    const hm = (e) => e.t ? new Date(e.t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+    const line = (cls, head, extra, e) => '<div class="fl ' + cls + '" title="' + esc(hm(e)) + '"><span class="d"></span><div>' + head + (extra || '') + '</div></div>';
+    const fold = (summary, detail) => detail ? '<details><summary>' + summary + '</summary><pre>' + esc(detail) + '</pre></details>' : summary;
+    const firstLine = (s) => { const l = String(s || '').trim().split('\n').find((x) => x.trim()) || ''; return l.length > 140 ? l.slice(0, 140) + '…' : l; };
+    const who = (e) => e.actor && !['worker', 'maestro'].includes(e.actor) ? '<span class="who">' + esc(actorLabel(e)) + '</span>' : '';
+    const open = [];
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i], a = e.args || {};
+      switch (e.type) {
+        case 'assistant': out.push(line('text', '<div class="prose">' + rich(e.text) + '</div>', '', e)); break;
+        case 'tool_call': {
+          if (e.name === 'finish') { out.push(line('note', 'Le worker a terminé' + (a.status ? ' · ' + esc(a.status) : ''), '', e)); break; }
+          const main = a.command ?? a.query ?? a.pattern ?? a.path ?? '';
+          const arg = e.name === 'write_file' || e.name === 'edit_file' || e.name === 'read_file' ? openLink(String(main)) : esc(String(main).slice(0, 300));
+          const slot = { idx: out.length, name: e.name, head: '<span class="what">' + esc(VERB[e.name] || e.name) + '</span><span class="arg">' + arg + '</span>', e };
+          open.push(slot);
+          out.push(line('run', slot.head, '', e));
+          break;
+        }
+        case 'tool_result': {
+          if (e.name === 'finish') break;
+          const k = open.findIndex((s) => s.name === e.name);
+          const s = k >= 0 ? open.splice(k, 1)[0] : null;
+          // Commande : on saute l'écho « $ … », on lit le code de sortie (un code ≠ 0 compte comme un échec).
+          let text = String(e.preview || '');
+          let failed = e.ok === false;
+          if (e.name === 'run_command') {
+            text = text.replace(/^\$ [^\n]*\n?/, '');
+            const m = /^\[code de sortie (-?\d+)([^\]]*)\]\n?/.exec(text);
+            if (m) {
+              failed ||= m[1] !== '0';
+              text = (m[1] === '0' ? '' : 'code ' + m[1] + (m[1] === '127' ? ' · commande introuvable' : '') + (text.slice(m[0].length).trim() ? ' — ' : '')) + text.slice(m[0].length);
+            }
+          }
+          const cls = failed ? 'err' : 'ok';
+          const summary = '<span class="out">' + esc(firstLine(text) || (failed ? 'erreur' : 'fait')) + '</span>';
+          const html = fold(summary, text.trim().includes('\n') || text.length > 140 ? e.preview : '');
+          if (s) out[s.idx] = line(cls, s.head, html, s.e);
+          else out.push(line(cls, '<span class="what">' + esc(VERB[e.name] || e.name) + '</span>', html, e));
+          break;
+        }
+        case 'worker_file': out.push(line('ok', '<span class="what">Écrire</span><span class="arg">' + openLink(e.path) + '</span>', '', e)); break;
+        case 'verify_start': {
+          const end = events.slice(i + 1).find((x) => x.type === 'verify_end');
+          const head = '<span class="what">Vérification</span><span class="arg">' + esc(e.command) + '</span>' + (e.attempt > 1 ? ' <span class="muted">· tentative ' + esc(e.attempt) + '</span>' : '');
+          if (!end) { out.push(line('run', head, '', e)); break; }
+          const res = end.passed ? 'réussie' : end.timedOut ? 'délai dépassé' : 'échec · code ' + end.exitCode + (end.exitCode === 127 ? ' (commande introuvable)' : '');
+          out.push(line(end.passed ? 'ok' : 'err', head, fold('<span class="out">' + esc(res) + '</span>', !end.passed ? end.outputTail : ''), e));
+          break;
+        }
+        case 'correction': out.push('<div class="sep">↻ ' + esc(e.message) + '</div>'); break;
+        case 'continued': out.push('<div class="sep">Relance n°' + esc(e.run) + '</div>' + line('text', who(e) + '<div class="prose">' + rich(e.message) + '</div>', '', e)); break;
+        case 'turn_start': if (e.turn > 1) out.push('<div class="sep">Tour ' + esc(e.turn) + (e.kind === 'fix' ? ' · correction' : e.kind === 'steer' ? ' · consigne' : '') + '</div>'); break;
+        case 'status': if (FINAL.has(e.status)) out.push(line(e.status === 'done' ? 'ok' : 'err', '<b>' + esc(LABEL[e.status] || e.status) + '</b>', e.reason ? '<span class="out">' + esc(e.reason) + '</span>' : '', e)); break;
+        case 'warning': case 'history_gap': out.push(line('err', '<b>' + esc(e.message) + '</b>', '', e)); break;
+        case 'cancel_requested': out.push(line('err', 'Annulation demandée', '', e)); break;
+        case 'control':
+          if (e.action === 'message') out.push(line('text', who(e) + '<b>Consigne</b>', '<div class="prose" style="margin-top:2px">' + rich(e.message || '') + '</div>', e));
+          else if (e.action === 'pause') out.push(line('note', who(e) + 'Pause demandée', '', e));
+          else if (e.action !== 'delivered') out.push(line('err', (e.request === 'pause' ? 'Pause sans effet' : 'Consigne non transmise') + ' · ' + esc(e.reason || ''), '', e));
+          break;
+        case 'decision': case 'notice': case 'freebuff': case 'recovery': out.push(line('note', esc(e.message), '', e)); break;
+        case 'reverted': out.push(line('note', (e.reverted || []).length + ' fichier(s) restauré(s)', '', e)); break;
+        default: break; // step, files_observed, submitted, worker_send, created, report_size… : dans « Relecture ».
+      }
+    }
+    return out.join('');
+  }
+
   function renderDiff(text) {
     if (!text || !text.trim()) return '<p class="muted">Aucune modification.</p>';
     const out = [];
@@ -576,7 +688,6 @@
     const tok = t.usage.promptTokens + t.usage.completionTokens;
     const cachePct = t.usage.promptTokens ? Math.round((t.usage.cachedTokens / t.usage.promptTokens) * 100) : 0;
     const stepsPct = Math.min(100, Math.round((t.steps / Math.max(1, t.maxSteps * t.runs)) * 100));
-    const events = d.events.map(eventRow).filter(Boolean);
     const add = t.files.reduce((s, f) => s + f.added, 0), rem = t.files.reduce((s, f) => s + f.removed, 0);
     const v = t.verifyResult;
 
@@ -611,7 +722,7 @@
       (incident ? acknowledged ? '<span class="muted">Incident lu</span>' : '<button class="btn" data-action="acknowledge">Marquer comme lu</button>' : '') +
       folder + '<button class="btn danger" data-action="delete">Supprimer…</button></div>';
     const tabs = [
-      ['activity', 'Activité', events.length],
+      ['activity', 'Activité', ''],
       ['replay', 'Relecture', ''],
       ...(showScreen ? [['screen', 'Diagnostic Freebuff', '']] : []),
       ['review', 'Décisions et contrôles', fixes || ''],
@@ -622,7 +733,7 @@
     if (!tabs.some(([k]) => k === state.tab)) state.tab = 'activity';
 
     let body = state.tab === 'replay' ? '<div class="block" id="replay"></div>' : '';
-    if (state.tab === 'activity') body = `<div class="timeline">${events.join('') || '<p class="muted">Pas encore d\'activité.</p>'}</div>`;
+    if (state.tab === 'activity') body = `<div class="feed">${feed(d.events) || '<p class="muted">Pas encore d\'activité.</p>'}</div>`;
     if (state.tab === 'screen') body = `<p class="muted" style="margin:0 0 8px">Écran du pseudo-terminal Freebuff (publicités comprises), ${active ? 'en direct' : 'dernier état'}. Surface de supervision : en cas de doute, annule la tâche.</p><pre class="screen">${esc(state.screen) || 'Pas encore d\'écran.'}</pre>`;
     if (state.tab === 'review') {
       body = '<div class="block"><h3>Décisions et consignes</h3>' +
@@ -661,18 +772,20 @@
       ${t.reason && !active ? `<div class="reason ${t.status === 'failed' ? 'err' : ''}">${esc(t.reason)}</div>` : ''}
       ${t.warnings && t.warnings.length ? `<div class="warnbox"><b>⚠ Alertes de sécurité (${t.warnings.length})</b><ul style="margin:0;padding-left:18px">${t.warnings.map((w) => '<li>' + esc(w) + '</li>').join('')}</ul></div>` : ''}
       ${t.worktree ? `<div class="reason">Worktree jetable : <span class="m">${esc(t.worktree.root)}</span> · base ${esc(t.worktree.head.slice(0, 10))}${t.worktree.dirtySource ? ' · ⚠ modifications non commitées absentes' : ''}</div>` : ''}
-      <div class="grid">
-        ${fbt ? `<div class="cell"><span>Tours Freebuff</span><b>${fb.turns}<small>${t.runs > 1 ? ' · ' + t.runs + ' passes' : ''} · ${t.steps} étapes</small></b></div>
-        <div class="cell"><span>Latence par tour</span><b>${lat ? fmtDur(Math.round(lat)) : '–'}</b><small>${fb.latenciesMs.length ? 'max ' + fmtDur(Math.max(...fb.latenciesMs)) : 'aucune mesure'}</small></div>
-        <div class="cell"><span>Durée</span><b>${fmtDur(elapsed(t))}</b></div>
-        <div class="cell"><span>Profil #${esc(fb.workerId || '–')}</span><b>${worker?.remainingSeconds ? Math.ceil(worker.remainingSeconds / 60) + ' min' : '–'}</b><small>${state.info ? state.info.freebuff.usedToday + (state.info.freebuff.perDay > 0 ? '/' + state.info.freebuff.perDay : '') + " ouverte(s) aujourd'hui" : ''}</small></div>
-        <div class="cell"><span>Modèle</span><b title="conversation ${esc(fb.chatId || '')}">${esc(fb.model || t.model)}</b><small>réflexion ${esc(fb.effort || t.reasoning || '?')} · freebuff ${esc(fb.version || '')} · ${t.mode === 'code' ? 'écriture' : 'lecture seule'}</small></div>` : `<div class="cell"><span>Étapes</span><b>${t.steps}<small> / ${t.maxSteps}${t.runs > 1 ? ' · ' + t.runs + ' passes' : ''}</small></b><div class="progress"><i style="width:${stepsPct}%"></i></div></div>
-        <div class="cell"><span>Durée</span><b>${fmtDur(elapsed(t))}</b></div>
-        <div class="cell"><span>Tokens</span><b>${fmtTok(tok)}</b><small>cache ${cachePct} % · sortie ${fmtTok(t.usage.completionTokens)}</small></div>
-        <div class="cell"><span>Coût estimé</span><b>${fmtCost(t.usage.costUsd)}</b></div>
-        <div class="cell"><span>Modèle</span><b title="${esc(t.provider)}">${esc(t.model)}</b><small>${t.mode === 'code' ? 'écriture' : 'lecture seule'}</small></div>`}
-        ${t.mode === 'code' || t.files.length ? `<div class="cell"><span>Fichiers</span><b>${t.files.length} <small><span class="plus">+${add}</span> <span class="minus">−${rem}</span></small></b></div>` : ''}
+      <div class="facts">
+        ${fbt ? `<span title="conversation ${esc(fb.chatId || '')} · réflexion ${esc(fb.effort || t.reasoning || '?')} · freebuff ${esc(fb.version || '')}"><b>Freebuff #${esc(fb.workerId || '–')}</b> · ${esc(fb.model || t.model)}</span>
+        <span><b>${fb.turns}</b> tour(s)${t.runs > 1 ? ' · ' + t.runs + ' passes' : ''}</span>
+        <span title="${fb.latenciesMs.length ? 'max ' + fmtDur(Math.max(...fb.latenciesMs)) : ''}">${lat ? '<b>' + fmtDur(Math.round(lat)) + '</b> par tour' : 'latence –'}</span>
+        ${worker?.remainingSeconds ? '<span>session <b>' + Math.ceil(worker.remainingSeconds / 60) + ' min</b></span>' : ''}`
+        : `<span title="${esc(t.provider)}"><b>${esc(t.provider)}</b> · ${esc(t.model)}</span>
+        <span><b>${t.steps}</b>/${t.maxSteps} étapes${t.runs > 1 ? ' · ' + t.runs + ' passes' : ''}</span>
+        <span title="cache ${cachePct} % · sortie ${fmtTok(t.usage.completionTokens)}"><b>${fmtTok(tok)}</b> tokens</span>
+        ${t.usage.costUsd ? '<span><b>' + fmtCost(t.usage.costUsd) + '</b></span>' : ''}`}
+        <span><b>${fmtDur(elapsed(t))}</b></span>
+        <span>${t.mode === 'code' ? 'écriture' : 'lecture seule'}</span>
+        ${t.mode === 'code' || t.files.length ? `<span><b>${t.files.length}</b> fichier(s) <span class="plus">+${add}</span> <span class="minus">−${rem}</span></span>` : ''}
       </div>
+      ${!fbt && active ? `<div class="bar"><i style="width:${stepsPct}%"></i></div>` : ''}
       <div class="tabs" role="tablist">${tabs.map(([k, l, n]) => `<button class="tab" role="tab" data-tab="${k}" aria-selected="${state.tab === k}">${l}${n !== '' ? `<span class="n">${n}</span>` : ''}</button>`).join('')}</div>
       ${body}
     </div>`;

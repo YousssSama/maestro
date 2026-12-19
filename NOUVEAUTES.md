@@ -11,6 +11,14 @@ Ce qui change pour toi, en clair. Le tableau de bord l'affiche dans l'onglet « 
 `npm test` vérifie le format.
 -->
 
+## 2026-12-19
+
+- Amélioré : l'en-tête du tableau de bord tient sur une ligne : l'orchestrateur (Claude, avec son modèle et ses limites) suivi des seuls workers connectés. Un profil Freebuff non connecté ou un serveur local éteint n'apparaît plus.
+- Nouveau : un worker local comme Ollama apparaît dans l'en-tête dès que son serveur répond. Un point rouge signale que le modèle configuré n'est pas installé.
+- Amélioré : le fil d'activité ne garde que l'essentiel, une ligne par action avec son résultat replié dessous. Clique sur une ligne pour voir la sortie complète. Le détail technique reste dans « Relecture ».
+- Amélioré : style plus sobre. Les chiffres d'une tâche tiennent sur une ligne et les compteurs globaux passent en bas de la liste des tâches.
+- Amélioré : une vérification qui échoue parce que la commande n'existe pas sur ta machine (code 127) le dit clairement.
+
 ## 2026-12-18
 
 - Nouveau : un bouton « Ouvrir » affiche les fichiers produits (une page HTML s’ouvre dans ton navigateur), et « Ouvrir le dossier » montre le dossier de travail. Les liens cités par le worker sont cliquables.

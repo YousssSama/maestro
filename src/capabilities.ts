@@ -38,6 +38,8 @@ export function capabilities(cfg: MaestroConfig, manager?: TaskManager) {
       dashboard: {
         replay: 'local-events', synchronizedReplay: true, resume: true, acknowledge: true, preview: true, pause: true, steer: true,
         revert: 'journal-without-force', nextRunSettings: ['reasoning', 'model'],
+        // En-tête : profils Freebuff connectés, serveurs API locaux qui répondent, fournisseurs distants avec clé (non vérifiée).
+        connectedWorkers: 'freebuff-auth-local-probe-or-key',
         // Suppression : données maestro d'une tâche arrêtée, par l'utilisateur seulement (aucun outil MCP).
         deleteTask: 'user-only-maestro-data', openFiles: 'viewable-types-default-app', openOnFirstTask: cfg.dashboard.openOnFirstTask !== false,
       },
