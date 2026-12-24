@@ -73,6 +73,10 @@ export interface FreebuffConfig {
   rows: number;
 }
 
+/** Couches de sécurité optionnelles : chacune suspend la tâche pour relecture. Sans couche, l'alerte est seulement notée. */
+export const SECURITY_LAYERS = ['outside', 'commands', 'config', 'tests', 'secrets'] as const;
+export type SecurityLayer = (typeof SECURITY_LAYERS)[number];
+
 export interface MaestroConfig {
   home: string;
   configFile: string;
@@ -87,6 +91,8 @@ export interface MaestroConfig {
   shell?: string;
   /** Motifs (regex) de commandes interdites en plus de la politique par défaut. */
   blockedCommands: string[];
+  /** Couches qui suspendent la tâche (vide par défaut : tout est autorisé, les alertes restent notées). */
+  securityLayers: SecurityLayer[];
 }
 
 interface Preset {
@@ -173,6 +179,22 @@ interface FileConfig {
   dashboard?: { enabled?: boolean; port?: number; openOnFirstTask?: boolean };
   shell?: string;
   blockedCommands?: string[];
+  securityLayers?: unknown;
+}
+
+/** « all », « none » ou une liste. Une couche inconnue est refusée : une faute de frappe ne doit pas désactiver un contrôle. */
+export function parseSecurityLayers(raw: unknown): SecurityLayer[] {
+  if (raw === undefined || raw === null) return [];
+  const list: unknown = typeof raw === 'string' ? raw.split(',').map((v) => v.trim().toLowerCase()).filter(Boolean) : raw;
+  if (!Array.isArray(list)) throw new Error('Config invalide : "securityLayers" doit être une liste.');
+  if (list.length === 1 && list[0] === 'all') return [...SECURITY_LAYERS];
+  if (list.length === 1 && list[0] === 'none') return [];
+  for (const v of list) {
+    if (!(SECURITY_LAYERS as readonly unknown[]).includes(v)) {
+      throw new Error(`Couche de sécurité inconnue : "${String(v)}" (attendu : all, none ou ${SECURITY_LAYERS.join(', ')}).`);
+    }
+  }
+  return [...new Set(list as SecurityLayer[])];
 }
 
 function envInt(name: string): number | undefined {
@@ -286,6 +308,7 @@ export function loadConfig(): MaestroConfig {
     },
     shell: process.env.MAESTRO_SHELL?.trim() || file.shell,
     blockedCommands: file.blockedCommands ?? [],
+    securityLayers: parseSecurityLayers(process.env.MAESTRO_SECURITY?.trim() || file.securityLayers),
   };
 }
 
@@ -341,6 +364,7 @@ export function configTemplate(): string {
       },
       dashboard: { enabled: true, port: 4317, openOnFirstTask: true },
       blockedCommands: [],
+      securityLayers: [],
     },
     null,
     2,

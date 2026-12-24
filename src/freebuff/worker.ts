@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import type { MaestroConfig } from '../config.js';
+import type { MaestroConfig, SecurityLayer } from '../config.js';
 import { gitDelta, gitSnapshot } from '../gitdelta.js';
 import { effortFor } from '../strategy.js';
 import { fileObservation } from '../activity.js';
@@ -134,7 +134,7 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
   const st = (task.freebuff ??= emptyFreebuffState());
   const readonly = task.mode === 'readonly';
   const journal = new Journal(journalDir, ws);
-  const audit = readonly ? null : await ChangeAudit.begin(ws, task);
+  const audit = readonly ? null : await ChangeAudit.begin(ws, task, cfg.securityLayers.includes('tests'));
   const snapshot = new TurnSnapshot(ws, journal);
   const shell = detectShell(cfg.shell);
   const ledger = ledgerFor(cfg, worker.id);
@@ -321,12 +321,14 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
       // Bilan du tour
       const delta = snapshot.afterTurn();
       let needsReview = false;
+      // Sans couche activée, l'alerte est notée et la tâche continue.
+      const flag = (layer: SecurityLayer) => { if (cfg.securityLayers.includes(layer)) needsReview = true; };
       for (const c of sentinelChanges(sentinel, sentinelSnapshot(ws.root))) {
-        needsReview = true;
+        flag('config');
         warn(`Configuration exécutable ${c.kind} pendant le tour : ${c.path} (peut lancer du code au prochain démarrage d'un outil — à vérifier)`);
       }
       for (const rel of delta.changed.filter(isSensitiveWorkspacePath)) {
-        needsReview = true;
+        flag('config');
         warn(`Configuration d'agent ou d'automatisation modifiée dans le dossier : ${rel} (hooks, serveurs MCP, CI — relis-la avant de lancer un outil)`);
       }
       // Si l’écran a bloqué le collage, la reprise doit encore transmettre le brief initial.
@@ -346,13 +348,13 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
           d.event({ type: 'assistant', evidence: 'transcript', turn: turnNo, text: clipOutput(task.summary, 2000) });
         }
         for (const p of outsideToolWrites(writtenPaths(digest.tools), ws.root)) {
-          needsReview = true;
+          flag('outside');
           warn(`Écriture HORS du dossier par Freebuff : ${p}`);
         }
         for (const c of commands(digest.tools)) {
           const why = checkCommand(c, cfg.blockedCommands);
           if (why) {
-            needsReview = true;
+            flag('commands');
             warn(`Commande normalement interdite exécutée par Freebuff : \`${short(c, 200)}\` (${why})`);
           }
         }
@@ -371,7 +373,7 @@ async function runPass(d: FreebuffRunDeps, ws: Workspace, journalDir: string): P
       if (!readonly && delta.uncaptured.length) task.otherChanges = [...new Set([...task.otherChanges, ...delta.uncaptured])].sort().slice(0, 100);
       task.files = readonly ? [] : journal.changes();
       if (task.files.some((f) => f.secret)) {
-        needsReview = true;
+        flag('secrets');
         warn('Fichier sensible modifié. Contenu masqué, original non enregistré sur disque.');
       }
       if (await audit?.check(task, journal.paths(), warn)) needsReview = true;

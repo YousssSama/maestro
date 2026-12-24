@@ -41,10 +41,10 @@ async function scan(ws: Workspace, command?: string): Promise<Scan> {
 }
 
 export class ChangeAudit {
-  private constructor(private ws: Workspace, private before: Scan) {}
+  private constructor(private ws: Workspace, private before: Scan, private block: boolean) {}
 
-  static async begin(ws: Workspace, task: Task) {
-    return new ChangeAudit(ws, await scan(ws, task.verify));
+  static async begin(ws: Workspace, task: Task, block: boolean) {
+    return new ChangeAudit(ws, await scan(ws, task.verify), block);
   }
 
   async check(task: Task, journalPaths: string[], warn: (msg: string) => void): Promise<boolean> {
@@ -60,7 +60,7 @@ export class ChangeAudit {
     task.audit = { changed: changed.length, suspicious, incomplete };
     if (suspicious.length) warn('Tests, scripts ou configuration de vérification modifiés. Relire avant exécution — ' + suspicious.slice(0, 12).join(', '));
     if (incomplete) warn('Contrôle indépendant incomplet. Vérifie les fichiers non couverts.');
-    if (suspicious.length || incomplete) task.reviewRequired = true;
+    if (this.block && (suspicious.length || incomplete)) task.reviewRequired = true;
     return Boolean(task.reviewRequired);
   }
 }

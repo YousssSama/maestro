@@ -59,6 +59,20 @@ describe('TaskManager — bout en bout avec un faux fournisseur', () => {
     expect((await manager.wait(resumed.id, 10000)).verifyResult?.passed).toBe(true);
   });
 
+  it('sans couche de sécurité, note le test modifié et va au bout de la vérification', async () => {
+    const { ws, manager } = await env((req) => turn(req) === 0
+      ? { tool_calls: [{ name: 'write_file', args: { path: 'sum.test.js', content: 'it.skip("ok", () => {});' } }] }
+      : { tool_calls: [{ name: 'finish', args: { status: 'done', summary: 'OK' } }] });
+    manager.cfg.securityLayers = [];
+    fs.writeFileSync(path.join(ws, 'sum.test.js'), 'it("ok", () => {});');
+    const final = await manager.wait(manager.start({ task: 'corrige', workspace: ws, verify: 'node -v' }).id, 10000);
+    expect(final.status).toBe('done');
+    expect(final.verifyResult?.passed).toBe(true);
+    expect(final.reviewRequired).toBeFalsy();
+    expect(final.audit?.suspicious).toEqual(['sum.test.js']);
+    expect(final.warnings?.length).toBeGreaterThan(0);
+  });
+
   it('demande des architectures au worker sans lui donner les outils d’écriture', async () => {
     const { ws, manager, mock } = await env(() => ({ content: 'Trois solutions' }));
     expect(() => manager.start({ task: 'choix', workspace: ws, alternatives: 3, mode: 'code' })).toThrow(/lecture seule/);

@@ -12,7 +12,7 @@ const RULES: Array<{ re: RegExp; reason: string }> = [
   { re: /\bsudo\b|\bdoas\b|\brunas\b/i, reason: 'élévation de privilèges interdite' },
   { re: /\b(shutdown|reboot|halt|poweroff)\b|\bStop-Computer\b|\bRestart-Computer\b/i, reason: 'arrêt de la machine interdit' },
   { re: /\bmkfs\b|\bformat\s+[a-z]:|\bdiskpart\b|\bdd\s+if=/i, reason: 'opération disque interdite' },
-  { re: /\b(curl|wget|iwr|Invoke-WebRequest|irm|Invoke-RestMethod)\b[^|]*\|\s*(sh|bash|zsh|iex|Invoke-Expression|python|node)\b/i, reason: 'exécution de script téléchargé interdite' },
+  { re: /\b(curl|wget|iwr|Invoke-WebRequest|irm|Invoke-RestMethod)\s[^|]*\|\s*(sh|bash|zsh|iex|Invoke-Expression|python|node)\b/i, reason: 'exécution de script téléchargé interdite' },
   { re: /\brm\s+(-\w+\s+)*-\w*r\w*\s+(-\w+\s+)*("|')?(\/|~|\.\.|\*|[a-zA-Z]:[\\/]|\$HOME)("|')?(\s|$)/i, reason: 'suppression récursive hors projet ou globale interdite' },
   { re: /\b(rd|rmdir)\s+\/s\b|\bdel\s+\/s\b/i, reason: 'suppression récursive Windows interdite' },
   { re: /\bRemove-Item\b[^|;]*-Recurse[^|;]*\s([a-zA-Z]:\\|\\|~|\.\.)/i, reason: 'suppression récursive hors projet interdite' },

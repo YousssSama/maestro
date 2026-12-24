@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { FreebuffConfig, MaestroConfig } from '../src/config.js';
+import { type FreebuffConfig, type MaestroConfig, SECURITY_LAYERS } from '../src/config.js';
 
 export interface MockCall {
   name: string;
@@ -149,6 +149,8 @@ export function makeConfig(home: string, baseUrl: string, over: Partial<MaestroC
     },
     dashboard: { enabled: false, port: 0 },
     blockedCommands: [],
+    // Toutes les couches par défaut dans les tests ; le mode permissif a ses propres cas.
+    securityLayers: [...SECURITY_LAYERS],
   };
 }
 

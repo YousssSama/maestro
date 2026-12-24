@@ -11,6 +11,12 @@ Ce qui change pour toi, en clair. Le tableau de bord l'affiche dans l'onglet « 
 `npm test` vérifie le format.
 -->
 
+## 2026-12-24
+
+- Amélioré : Maestro ne bloque plus une tâche à la moindre alerte. Tout est autorisé par défaut, et les alertes sont rangées dans un petit volet repliable de la fiche.
+- Nouveau : tu peux ajouter des couches de sécurité qui arrêtent la tâche pour relecture, avec `securityLayers` dans le fichier de config (écritures hors du dossier, commandes, configurations, tests, secrets).
+- Corrigé : une simple recherche contenant « curl|python » n'est plus prise pour l'exécution d'un script téléchargé.
+
 ## 2026-12-19
 
 - Nouveau : le tableau de bord s'ouvre en mode sombre. Un bouton dans l'en-tête passe en clair ou en auto (suit le système), et le choix est gardé.

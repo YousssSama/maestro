@@ -340,6 +340,21 @@ describe('worker Freebuff (faux binaire, vrai pseudo-terminal)', () => {
     expect(t.warnings?.some((w) => w.startsWith('Fichier modifié hors du dossier'))).toBe(true);
   });
 
+  it('sans couche : alertes notées et vérification lancée ; une couche ne suspend que son cas', async () => {
+    const target = path.join(tmpDir('outside'), 'note.txt').replace(/\\/g, '/');
+    cfg.securityLayers = [];
+    const free = await run({ task: `@write ${target} ok`, workspace: ws, verify: 'node -v' });
+    expect(free.status).toBe('done');
+    expect(free.verifyResult?.passed).toBe(true);
+    expect(free.reviewRequired).toBeFalsy();
+    expect(free.warnings?.some((w) => w.startsWith('Écriture HORS du dossier'))).toBe(true);
+    cfg.securityLayers = ['commands'];
+    expect((await run({ task: `@write ${target} ok`, workspace: ws, verify: 'node -v' })).status).toBe('done');
+    const stopped = await run({ task: '@run git push origin main', workspace: ws, verify: 'node -v' });
+    expect(stopped.status).toBe('blocked');
+    expect(stopped.reviewRequired).toBe(true);
+  }, 60_000);
+
   it('commande normalement interdite lancée par Freebuff : alerte', async () => {
     const t = await run({ task: '@run git push origin main', workspace: ws });
     expect(t.reviewRequired).toBe(true);

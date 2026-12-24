@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { type MaestroConfig, PROVIDER_CHOICES, providerFor } from './config.js';
+import { type MaestroConfig, PROVIDER_CHOICES, providerFor, SECURITY_LAYERS } from './config.js';
 import { readClaudeUsage } from './claudeusage.js';
 import { delegationPolicy } from './strategy.js';
 import { authStatus } from './freebuff/auth.js';
@@ -31,9 +31,11 @@ export function capabilities(cfg: MaestroConfig, manager?: TaskManager) {
     automaticProviderFallback: false,
     modes: ['code', 'readonly'],
     delegation: { ...delegationPolicy(readClaudeUsage(cfg.home)), architectureOptions: [2, 3, 4], reports: ['full', 'compact'], tokenComparison: 'paired-local-trials' },
+    // Couches activées = la tâche s'arrête pour relecture. Les autres alertes sont seulement notées.
+    security: { default: 'allow-and-log', activeLayers: cfg.securityLayers, availableLayers: SECURITY_LAYERS },
     features: {
       background: true, continuation: true, resume: 'checkpoint-or-local-review', diff: true, revert: 'journal', revertPreview: true, gitWorktree: true,
-      changeAudit: 'sha256-bounded', reviewTestChanges: true, verify: 'optional-code-only', writersPerWorkspace: 1, nestedWorkspaceLocks: true, osSandbox: false,
+      changeAudit: 'sha256-bounded', reviewTestChanges: cfg.securityLayers.includes('tests'), verify: 'optional-code-only', writersPerWorkspace: 1, nestedWorkspaceLocks: true, osSandbox: false,
       activity: { cursor: true, maxPage: 500, attribution: ['mcp', 'cli', 'dashboard', 'local', 'worker', 'maestro', 'unknown'] },
       dashboard: {
         replay: 'local-events', synchronizedReplay: true, resume: true, acknowledge: true, preview: true, pause: true, steer: true,

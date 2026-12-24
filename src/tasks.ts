@@ -725,7 +725,7 @@ export class TaskManager extends EventEmitter {
     const ws = Workspace.open(task.workspace);
     const journal = new Journal(this.store.dir(task.id), ws);
     const shell = detectShell(cfg.shell);
-    const audit = task.mode === 'code' ? await ChangeAudit.begin(ws, task) : null;
+    const audit = task.mode === 'code' ? await ChangeAudit.begin(ws, task, cfg.securityLayers.includes('tests')) : null;
     const inspect = async () => audit?.check(task, journal.paths(), (message) => {
       if ((task.warnings ??= []).includes(message)) return;
       task.warnings.push(message);

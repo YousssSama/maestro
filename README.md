@@ -370,6 +370,7 @@ Par ordre de priorité : variables d'environnement, puis `~/.maestro/config.json
 | `MAESTRO_FREEBUFF_ALLOW_UNTESTED` | accepter une version non validée | non |
 | `MAESTRO_FREEBUFF_DEBUG_SCREEN` | enregistrer et afficher l’écran du terminal en diagnostic | non |
 | `MAESTRO_FREEBUFF_PERIMETER_SCAN` | balayage des écritures hors dossier | oui |
+| `MAESTRO_SECURITY` | couches qui suspendent la tâche pour relecture : `none` · `all` · liste (`securityLayers`, voir Sécurité) | `none` |
 | `MAESTRO_FREEBUFF_HOME` / `_BIN` | dossier et binaire Freebuff | `~/.config/manicode` |
 | `MAESTRO_PROVIDER` | fournisseur du worker API : `deepseek` · `openrouter` · `ollama` · `lmstudio` · `custom` | `deepseek` |
 | `MAESTRO_MODEL` · `MAESTRO_BASE_URL` | modèle et URL du worker API | selon le fournisseur |
@@ -536,6 +537,23 @@ Les workers et les commandes de vérification ont **les droits du compte systèm
 travail ou un worktree laisse accessibles le réseau et les chemins absolus. Utilise une VM ou un
 conteneur configuré pour isoler du code non fiable.
 
+**Tout est autorisé par défaut, avec des couches à ajouter.** Une alerte est notée dans la fiche et le
+rapport, et la tâche continue jusqu'à sa vérification. Pour qu'une alerte suspende la tâche et demande une
+relecture, active une ou plusieurs couches dans `~/.maestro/config.json`, par exemple
+`"securityLayers": ["commands", "tests"]`, ou `"all"`. Redémarre ensuite Claude Code.
+
+| Couche | Suspend la tâche quand |
+|---|---|
+| `outside` | Freebuff écrit hors du dossier de travail avec ses outils |
+| `commands` | Freebuff a lancé une commande de la politique (`git push`, script téléchargé puis exécuté…) |
+| `config` | des hooks, serveurs MCP, profils shell ou CI ont changé |
+| `tests` | un test ou un script de vérification a changé, ou le contrôle est incomplet |
+| `secrets` | un fichier sensible suivi a été modifié |
+
+Restent toujours actifs : le refus avant exécution des commandes interdites du worker API et de `verify`,
+la lecture seule, la protection de tes retouches et la relecture après un envoi incertain. Sans la couche
+`tests`, une vérification réussie peut venir d'un test modifié par le worker : regarde le diff.
+
 **Lecture seule.** Freebuff travaille dans une copie temporaire indépendante, nettoyée en fin de passe.
 Le parcours exclut les liens, Git, les fichiers ignorés et les noms sensibles reconnus. Au-delà de
 25 000 fichiers ou de 512 Mio, la préparation échoue. Une écriture détectée dans la copie déclenche
@@ -545,8 +563,8 @@ Maestro refuse `verify` en lecture seule, y compris à la reprise.
 **Contrôle indépendant.** En mode code, Maestro compare les empreintes SHA-256 avant et après
 le travail, y compris hors Git, et après la commande de vérification. Il signale les changements
 hors journal. La modification ou la suppression d’un test existant, certaines désactivations de
-tests et les changements de scripts ou de configurations reconnus suspendent la vérification
-et les corrections automatiques. Après examen, `task_continue` accepte `reviewed: true`
+tests et les changements de scripts ou de configurations reconnus sont notés. Avec la couche `tests`,
+ils suspendent la vérification et les corrections automatiques. Après examen, `task_continue` accepte `reviewed: true`
 (`maestro continue <id> "consigne" --reviewed`). Les alertes restent dans l’historique.
 
 Ce contrôle est heuristique. Il couvre jusqu’à 25 000 fichiers ordinaires, 5 Mio par fichier et
@@ -573,7 +591,8 @@ sauvegardes ne sont pas purgées.
 **Freebuff en mode code.** Le worker exécute ses propres outils. Maestro compare les instantanés du
 dossier et examine les traces disponibles après le tour. Les modifications des configurations surveillées,
 les écritures hors périmètre recensées dans les outils, les commandes interdites détectées et les
-modifications sensibles suivies suspendent la vérification automatique et ses corrections.
+modifications sensibles suivies sont notées. Elles suspendent la vérification automatique et ses
+corrections si la couche correspondante est activée.
 
 - **Couverture du journal** limitée aux fichiers suivis (jusqu’à 25 000 fichiers et 5 Mio par original).
   Les chemins ignorés, les fichiers volumineux et les liens peuvent échapper au bilan.

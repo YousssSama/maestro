@@ -233,6 +233,10 @@
   .muted { color: var(--muted); }
   .screen { font-family: var(--mono); font-size: 11.5px; line-height: 1.25; background: #0d1117; color: #d6deeb; border-radius: 10px; padding: 12px 14px; overflow: auto; white-space: pre; margin: 0; }
   .warnbox { border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); background: color-mix(in srgb, var(--warn) 12%, transparent); border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; }
+  .notes { margin: 10px 0 14px; font-size: 12.5px; color: var(--muted); }
+  .notes summary { cursor: pointer; }
+  .notes ul { margin: 6px 0 0; padding-left: 18px; }
+  .notes li { margin: 2px 0; word-break: break-all; }
   .warnbox b { display: block; margin-bottom: 4px; }
   .warnbox li { margin: 2px 0; font-size: 12.5px; word-break: break-all; }
   .lvl-ok { color: var(--ok); } .lvl-mid { color: var(--warn); } .lvl-high { color: var(--err); }
@@ -309,7 +313,7 @@
   #rp-list button[aria-current=true] { background:var(--accent-soft); color:var(--accent); }
   #replay .ev { display:block; }
   #replay .ico { display:none; }
-  .wrap:has(#replay) > :is(.facts,.bar,.actions,.reason,.warnbox,.pilot), .wrap:has(#replay) .head #cancel { display:none; }
+  .wrap:has(#replay) > :is(.facts,.bar,.actions,.reason,.warnbox,.notes,.pilot), .wrap:has(#replay) .head #cancel { display:none; }
   @media(max-width:1050px) { .rp-columns { grid-template-columns:minmax(0,1fr); } #replay { padding:12px; } }
 </style>
 </head>
@@ -752,7 +756,7 @@
     const checks = d.events.filter((e) => e.type === 'verify_end');
     const fixes = fbt ? d.events.filter((e) => e.type === 'turn_start' && e.kind === 'fix').length
       : d.events.filter((e) => e.type === 'verify_start' && e.attempt > 1).length;
-    const incident = !active && (t.reviewRequired || !['done', 'paused'].includes(t.status) || t.warnings?.length);
+    const incident = !active && (t.reviewRequired || !['done', 'paused'].includes(t.status));
     const acknowledged = d.events.some((e) => e.type === 'acknowledged' && e.run === t.runs);
     const controls = d.controls || [];
     const pausing = controls.some((c) => c.kind === 'pause');
@@ -821,7 +825,8 @@
       ${d.incomplete ? '<div class="warnbox" role="alert">Journal incomplet. Certains événements peuvent manquer.</div>' : ''}
       ${t.batch ? '<div class="sub">Lot ' + esc(t.batch.id) + ' · ' + esc(t.batch.key) + (t.batch.dependsOn.length ? ' · après ' + t.batch.dependsOn.map(esc).join(', ') : '') + '</div>' : ''}
       ${t.reason && !active ? `<div class="reason ${t.status === 'failed' ? 'err' : ''}">${esc(t.reason)}</div>` : ''}
-      ${t.warnings && t.warnings.length ? `<div class="warnbox"><b>⚠ Alertes de sécurité (${t.warnings.length})</b><ul style="margin:0;padding-left:18px">${t.warnings.map((w) => '<li>' + esc(w) + '</li>').join('')}</ul></div>` : ''}
+      ${t.warnings && t.warnings.length && !t.reviewRequired ? `<details class="notes"><summary>${t.warnings.length} point${t.warnings.length > 1 ? 's' : ''} noté${t.warnings.length > 1 ? 's' : ''} pendant la tâche</summary><ul>${t.warnings.map((w) => '<li>' + esc(w) + '</li>').join('')}</ul></details>` : ''}
+      ${t.warnings && t.warnings.length && t.reviewRequired ? `<div class="warnbox"><b>⚠ Alertes de sécurité (${t.warnings.length})</b><ul style="margin:0;padding-left:18px">${t.warnings.map((w) => '<li>' + esc(w) + '</li>').join('')}</ul></div>` : ''}
       ${t.worktree ? `<div class="reason">Worktree jetable : <span class="m">${esc(t.worktree.root)}</span> · base ${esc(t.worktree.head.slice(0, 10))}${t.worktree.dirtySource ? ' · ⚠ modifications non commitées absentes' : ''}</div>` : ''}
       <div class="facts">
         ${fbt ? `<span title="conversation ${esc(fb.chatId || '')} · réflexion ${esc(fb.effort || t.reasoning || '?')} · freebuff ${esc(fb.version || '')}"><b>Freebuff #${esc(fb.workerId || '–')}</b> · ${esc(fb.model || t.model)}</span>
